@@ -1,0 +1,42 @@
+/* Service worker — makes the site installable and lets it work offline */
+const VERSION = 'mrm-islamic-v1';
+const SHELL = [
+  './', 'index.html', 'css/style.css', 'manifest.json',
+  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
+  'icons/icon-192.png', 'icons/icon-512.png'
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+
+const cacheable = res => res && (res.ok || res.type === 'opaque');
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return; // always live
+
+  // Your own files: network first (so edits show up), cache when offline
+  if (url.origin === location.origin) {
+    e.respondWith(
+      fetch(req).then(res => {
+        if (cacheable(res)) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
+        return res;
+      }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : Response.error())))
+    );
+    return;
+  }
+
+  // Quran API, fonts, libraries: cache first
+  e.respondWith(
+    caches.match(req).then(hit => hit || fetch(req).then(res => {
+      if (cacheable(res)) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
+      return res;
+    }))
+  );
+});

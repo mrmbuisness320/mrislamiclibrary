@@ -1,0 +1,16 @@
+{
+  "name": "MRM Islamic Library",
+  "short_name": "MRM Islamic",
+  "description": "Al-Quran with Bengali translation, prayer times, Qibla compass and Islamic books.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b5d3f",
+  "theme_color": "#0b5d3f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b5d3f">
+  <meta name="description" content="MRM Islamic Library — Al-Quran with Bengali translation, prayer times, Qibla compass and Islamic books.">
+  <title>MRM Islamic Library</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Amiri:wght@400;700&family=Cormorant+Garamond:wght@600;700&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Serif+Bengali:wght@400;600;700&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <div id="splash"><div class="splash-star"></div><p>MRM Islamic Library</p></div>
+
+  <!-- ================= LOGIN ================= -->
+  <div id="login" class="login" hidden>
+    <div class="login-pat"></div>
+    <div class="login-card">
+      <div class="crest"></div>
+      <div class="bismillah">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
+      <h1>MRM Islamic Library</h1>
+      <p class="tag">Quran · Prayer Times · Qibla · Books</p>
+      <div class="orn"><i></i><b></b><i></i></div>
+
+      <div id="loginChoices">
+        <button class="btn btn-gold btn-block" id="btnReader">Enter the Library</button>
+        <button class="btn btn-outline btn-block" id="btnDev">Developer login</button>
+        <p class="small login-note">Reading is free for everyone — no account needed.</p>
+      </div>
+
+      <form id="loginForm" hidden autocomplete="on">
+        <label class="field"><span>Developer email</span><input type="email" id="lEmail" autocomplete="username" required></label>
+        <label class="field"><span>Password</span><input type="password" id="lPass" autocomplete="current-password" required></label>
+        <label class="check"><input type="checkbox" id="lShow"> <span>Show password</span></label>
+        <p class="small err-text" id="lErr" hidden></p>
+        <button class="btn btn-gold btn-block" id="lGo" type="submit">Sign in</button>
+        <button class="btn btn-link btn-block" id="lBack" type="button">← Back</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= APP ================= -->
+  <div id="app" hidden>
+    <header class="app-header">
+      <div class="hdr-pat"></div>
+      <div class="hdr-in">
+        <a class="brand" href="#/home"><span class="brand-star"></span><span><b>MRM</b> Islamic Library</span></a>
+        <div id="hdrRight"></div>
+      </div>
+    </header>
+    <main id="view"></main>
+    <nav class="bottom-nav" aria-label="Main">
+      <button class="nav-b" data-go="home"></button>
+      <button class="nav-b" data-go="prayer"></button>
+      <button class="nav-b" data-go="qibla"></button>
+      <button class="nav-b" data-go="quran"></button>
+      <button class="nav-b" data-go="library"></button>
+    </nav>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/prayer.js"></script>
+  <script src="js/qibla.js"></script>
+  <script src="js/quran.js"></script>
+  <script src="js/library.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    /* bottom navigation labels + icons (needs util.js) */
+    (function () {
+      const nav = { home: ['home', 'Home'], prayer: ['moon', 'Prayer'], qibla: ['compass', 'Qibla'], quran: ['quran', 'Quran'], library: ['books', 'Library'] };
+      document.querySelectorAll('.nav-b').forEach(function (b) {
+        const n = nav[b.dataset.go]; b.innerHTML = icon(n[0], 22) + '<span>' + n[1] + '</span>';
+      });
+    })();
+  </script>
+</body>
+</html>
