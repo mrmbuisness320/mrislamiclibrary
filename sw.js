@@ -1,8 +1,8 @@
 /* Service worker — makes the site installable and lets it work offline */
-const VERSION = 'mrm-islamic-v1';
+const VERSION = 'mrm-islamic-v2';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.json',
-  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
+  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/scene.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png'
 ];
 

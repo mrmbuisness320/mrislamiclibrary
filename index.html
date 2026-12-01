@@ -18,9 +18,9 @@
 
   <div id="splash"><div class="splash-star"></div><p>MRM Islamic Library</p></div>
 
-  <!-- ================= LOGIN ================= -->
+  <!-- ================= LOGIN / CREATE ACCOUNT (same for everyone) ================= -->
   <div id="login" class="login" hidden>
-    <div class="login-pat"></div>
+    <div id="loginScene" class="login-scene"></div>
     <div class="login-card">
       <div class="crest"></div>
       <div class="bismillah">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
@@ -28,20 +28,40 @@
       <p class="tag">Quran · Prayer Times · Qibla · Books</p>
       <div class="orn"><i></i><b></b><i></i></div>
 
-      <div id="loginChoices">
-        <button class="btn btn-gold btn-block" id="btnReader">Enter the Library</button>
-        <button class="btn btn-outline btn-block" id="btnDev">Developer login</button>
-        <p class="small login-note">Reading is free for everyone — no account needed.</p>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="on" data-m="in">Sign in</button>
+        <button type="button" data-m="up">Create account</button>
       </div>
 
-      <form id="loginForm" hidden autocomplete="on">
-        <label class="field"><span>Developer email</span><input type="email" id="lEmail" autocomplete="username" required></label>
-        <label class="field"><span>Password</span><input type="password" id="lPass" autocomplete="current-password" required></label>
-        <label class="check"><input type="checkbox" id="lShow"> <span>Show password</span></label>
-        <p class="small err-text" id="lErr" hidden></p>
-        <button class="btn btn-gold btn-block" id="lGo" type="submit">Sign in</button>
-        <button class="btn btn-link btn-block" id="lBack" type="button">← Back</button>
+      <form id="authForm" autocomplete="on">
+        <label class="field"><span>Email</span><input type="email" id="aEmail" autocomplete="username" required></label>
+        <label class="field"><span>Password</span><input type="password" id="aPass" autocomplete="current-password" required></label>
+        <label class="field" id="aPass2Wrap" hidden><span>Confirm password</span><input type="password" id="aPass2" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" id="aShow"> <span>Show password</span></label>
+        <p class="small auth-msg" id="aMsg" role="alert" hidden></p>
+        <button class="btn btn-gold btn-block" id="aGo" type="submit">Sign in</button>
+        <div class="auth-links">
+          <button type="button" class="btn-text" id="aForgot">Forgot password?</button>
+          <button type="button" class="btn-text" id="aResend" hidden>Resend verification email</button>
+        </div>
       </form>
+
+      <div id="verifyBox" class="verify-box" hidden>
+        <div class="v-ic"></div>
+        <h3>Check your email</h3>
+        <p>We sent a verification link to <b id="vEmail"></b>.<br>Open it, then come back and sign in. Look in the spam folder too.</p>
+        <button type="button" class="btn btn-gold btn-block" id="vBack">Back to sign in</button>
+      </div>
+
+      <form id="newPassForm" hidden autocomplete="off">
+        <h3 class="np-title">Choose a new password</h3>
+        <label class="field"><span>New password</span><input type="password" id="npPass" autocomplete="new-password" required minlength="8"></label>
+        <label class="field"><span>Confirm new password</span><input type="password" id="npPass2" autocomplete="new-password" required minlength="8"></label>
+        <p class="small auth-msg" id="npMsg" role="alert" hidden></p>
+        <button class="btn btn-gold btn-block" id="npGo" type="submit">Save password</button>
+      </form>
+
+      <button type="button" class="btn btn-link btn-block" id="btnGuest">Continue without an account</button>
     </div>
   </div>
 
@@ -54,6 +74,7 @@
         <div id="hdrRight"></div>
       </div>
     </header>
+    <div id="banner" class="banner-host" hidden></div>
     <main id="view"></main>
     <nav class="bottom-nav" aria-label="Main">
       <button class="nav-b" data-go="home"></button>
@@ -64,6 +85,15 @@
     </nav>
   </div>
 
+  <dialog id="accDlg"><div class="dlg">
+    <h3>Your account</h3>
+    <p class="muted" id="accEmail"></p>
+    <div class="dlg-act">
+      <button class="btn btn-ghost" id="accClose" type="button">Close</button>
+      <button class="btn btn-green" id="accOut" type="button">Sign out</button>
+    </div>
+  </div></dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -71,6 +101,7 @@
   <script src="js/config.js"></script>
   <script src="js/util.js"></script>
   <script src="js/prayer.js"></script>
+  <script src="js/scene.js"></script>
   <script src="js/qibla.js"></script>
   <script src="js/quran.js"></script>
   <script src="js/library.js"></script>
