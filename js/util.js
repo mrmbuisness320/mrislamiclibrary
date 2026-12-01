@@ -16,6 +16,8 @@ const sstore = {
 };
 
 /* ---------- Supabase ---------- */
+const ARRIVED_HASH = location.hash;   // email-link info; supabase clears the hash after reading it
+const safeUrl = u => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '#');
 const CONFIGURED = !/PASTE_/.test(CONFIG.SUPABASE_URL) && !/PASTE_/.test(CONFIG.SUPABASE_ANON_KEY);
 const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY) : null;
 let SESSION = null;

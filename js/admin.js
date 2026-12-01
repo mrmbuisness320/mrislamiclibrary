@@ -91,16 +91,21 @@ async function renderAdmin() {
   if (!sb) { v.innerHTML = pageHead('Admin') + notConnectedBlock(); return; }
   if (!isAdmin()) {
     v.innerHTML = pageHead('Admin panel') + `<div class="card notice center"><h3>Developer access only</h3>
-      <p>Please sign in with the developer account.</p><button class="btn btn-gold" id="goLogin">${icon('shield', 16)} Developer login</button></div>`;
-    $('#goLogin').onclick = () => showLogin(true); return;
+      <p>Please sign in with the developer account.</p><button class="btn btn-gold" id="goLogin">${icon('shield', 16)} Sign in</button></div>`;
+    $('#goLogin').onclick = () => showLogin(); return;
   }
   v.innerHTML = pageHead('Admin panel', 'Signed in as ' + SESSION.user.email) + loadingBlock('Loading dashboard…');
-  const signOut = async () => { await sb.auth.signOut(); SESSION = null; updateHeader(); location.hash = '#/home'; toast('Signed out'); };
-  let books, views = 0;
+  let books, views = 0, users = null, recent = [];
   try {
     books = await loadBooks(true);
     const r = await sb.from('site_stats').select('total_views').eq('id', 1).maybeSingle();
     views = r.data ? Number(r.data.total_views) || 0 : 0;
+    try {
+      const c = await sb.from('profiles').select('id', { count: 'exact', head: true });
+      if (!c.error) users = c.count;
+      const u = await sb.from('profiles').select('email,created_at').order('created_at', { ascending: false }).limit(8);
+      if (!u.error) recent = u.data || [];
+    } catch { /* profiles table not created yet */ }
   } catch (e) { v.innerHTML = pageHead('Admin panel') + errorBlock('Could not load data', friendlyErr(e)); return; }
 
   const limit = CONFIG.STORAGE_LIMIT_GB * 1024 ** 3;
@@ -116,12 +121,21 @@ async function renderAdmin() {
       <div class="stat"><span class="st-ic">${icon('database', 20)}</span><b>${fmtBytes(used)}</b><small>Storage used</small></div>
       <div class="stat"><span class="st-ic">${icon('database', 20)}</span><b>${fmtBytes(free)}</b><small>Storage free</small></div>
       <div class="stat"><span class="st-ic">${icon('eye', 20)}</span><b>${fmtNum(views)}</b><small>Website visits</small></div>
-      <div class="stat"><span class="st-ic">${icon('books', 20)}</span><b>${fmtNum(books.length)}</b><small>Books · ${fmtNum(bookViews)} reads</small></div>
+      <div class="stat"><span class="st-ic">${icon('user', 20)}</span><b>${users === null ? '—' : fmtNum(users)}</b><small>Registered users</small></div>
+      <div class="stat"><span class="st-ic">${icon('books', 20)}</span><b>${fmtNum(books.length)}</b><small>Books</small></div>
+      <div class="stat"><span class="st-ic">${icon('chart', 20)}</span><b>${fmtNum(bookViews)}</b><small>Book reads</small></div>
     </div>
     <div class="card">
       <div class="bar-head"><strong>Storage</strong><span>${(used / 1024 ** 3).toFixed(2)} GB of ${CONFIG.STORAGE_LIMIT_GB} GB (${pct.toFixed(1)}%)</span></div>
       <div class="progress ${pct > 85 ? 'warn' : ''}"><i style="width:${pct}%"></i></div>
       <p class="muted small">Calculated from the files you uploaded here. Change the limit in <code>js/config.js</code> if you upgrade your Supabase plan. Books added only by link use no storage.</p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('user', 18)} Recent sign-ups</h3>
+      ${users === null ? '<p class="muted small">Run <code>supabase_update_v2.sql</code> in Supabase to see registered users here.</p>'
+        : recent.length ? recent.map(u => `<div class="vrow urow"><span class="vt">${esc(u.email)}</span><span class="muted small">${esc(new Date(u.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</span></div>`).join('')
+        : '<p class="muted small">No users yet.</p>'}
     </div>
 
     <div class="card">
@@ -176,7 +190,7 @@ async function renderAdmin() {
         <button class="btn btn-green" id="eSave" type="submit">Save</button></div>
     </form></dialog>`;
 
-  $('#aOut2').onclick = signOut;
+  $('#aOut2').onclick = doSignOut;
   $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
   $('#view').onclick = async e => {

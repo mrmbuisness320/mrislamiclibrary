@@ -72,7 +72,7 @@ async function renderReader(id) {
     <div class="reader-head">
       <a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
-      <a class="icon-btn" href="${esc(book.file_url)}" target="_blank" rel="noopener" download aria-label="Download / open original">${icon('download')}</a>
+      <a class="icon-btn" href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener" download aria-label="Download / open original">${icon('download')}</a>
     </div>
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
@@ -83,7 +83,7 @@ async function renderReader(id) {
   } catch (e) {
     host.innerHTML = `<div class="card notice"><h3>Could not display inside the app</h3><p>${esc(friendlyErr(e))}</p>
       <p>The website that hosts this file may block in-app reading. You can still open it directly.</p>
-      <a class="btn btn-gold" href="${esc(book.file_url)}" target="_blank" rel="noopener">${icon('external', 16)} Open the book</a></div>`;
+      <a class="btn btn-gold" href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener">${icon('external', 16)} Open the book</a></div>`;
   }
 }
 
@@ -102,7 +102,7 @@ function mountOpen(book, host) {
   host.innerHTML = `<div class="card center open-card">
     <div class="cover big">${coverHtml(book)}</div>
     <h3>${esc(book.title)}</h3><p class="muted">${esc(book.author || '')}</p>
-    <a class="btn btn-gold" href="${esc(book.file_url)}" target="_blank" rel="noopener">${icon('external', 16)} ${book.file_type === 'link' ? 'Open link' : 'Open / download'}</a></div>`;
+    <a class="btn btn-gold" href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener">${icon('external', 16)} ${book.file_type === 'link' ? 'Open link' : 'Open / download'}</a></div>`;
 }
 
 async function mountText(book, host) {
