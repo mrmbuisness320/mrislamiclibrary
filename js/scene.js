@@ -91,7 +91,36 @@ const Scene = (() => {
   }
   const H0 = 84, A = 62; // horizon line and arc height, in % of the scene height
 
+  /* shared state for the 3D scene: day level k (0 night, 1 dusk, 2 day), sun / moon progress, moon phase */
+  function state(now) {
+    const T = times(now), sr = T.today.sunrise, ss = T.today.maghrib;
+    let k, sunT = null, moonT = null;
+    if (sr && ss) {
+      const w = 35 * 60000;
+      k = clamp(1 + Math.min((now - sr) / w, (ss - now) / w), 0, 2);
+      sunT = (now - sr) / (ss - sr);
+      if (now >= ss && T.next.sunrise) moonT = (now - ss) / (T.next.sunrise - ss);
+      else if (now < sr && T.prev.maghrib) moonT = (now - T.prev.maghrib) / (sr - T.prev.maghrib);
+    } else {
+      const h = now.getHours() + now.getMinutes() / 60;
+      k = h >= 6 && h < 18 ? 2 : 0; sunT = k === 2 ? (h - 6) / 12 : null; moonT = k === 0 ? ((h + 6) % 24) / 12 : null;
+    }
+    return { k, sunT, moonT, phase: moonPhase(now) };
+  }
+
   function create(host, variant) {
+    try {
+      if (typeof Scene3D !== "undefined" && Scene3D.supported()) {
+        const s3 = Scene3D.create(host, variant);
+        const d = s3.destroy; ALL.push(s3);
+        s3.destroy = () => { d(); const i = ALL.indexOf(s3); if (i >= 0) ALL.splice(i, 1); };
+        return s3;
+      }
+    } catch (e) { console.warn('3D scene failed, using the flat scene instead:', e); }
+    return create2d(host, variant);
+  }
+
+  function create2d(host, variant) {
     const n = ++uidn;
     const el = document.createElement('div');
     el.className = 'scene ' + variant;
@@ -146,5 +175,6 @@ const Scene = (() => {
     ALL.push(api);
     return api;
   }
-  return { create, refresh() { dayCache = null; ALL.forEach(s => s.update()); } };
+  const helpers = { clamp, lerp, hex, mix, PAL, pick, nowFn, state };
+  return { create, helpers, refresh() { dayCache = null; ALL.forEach(s => s.update()); } };
 })();

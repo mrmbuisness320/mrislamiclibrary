@@ -33,7 +33,7 @@ async function renderQibla() {
         </div>
         <div class="c-hub"></div>
       </div>
-      <p class="q-status" id="qStatus">Tap “Start compass”, then hold your phone flat.</p>
+      <p class="q-status" id="qStatus">Tap “Start compass”, then hold your phone flat and level.</p>
       <div class="btn-row">
         <button class="btn btn-green" id="qStart">${icon('compass', 18)} Start compass</button>
         <button class="btn btn-ghost" id="qLoc">${icon('pin', 18)} Use my location</button>
@@ -54,10 +54,10 @@ async function renderQibla() {
 
   let heading = null, smooth = null, aligned = false, listening = false;
   const status = t => { $('#qStatus').textContent = t; };
-  function update(h) {
+  function update(h, ios) {
     h = (h + (screen.orientation && screen.orientation.angle ? screen.orientation.angle : 0) + 360) % 360;
     if (smooth === null) smooth = h;
-    else { const d = ((h - smooth + 540) % 360) - 180; smooth = (smooth + d * 0.25 + 360) % 360; }
+    else { const d = ((h - smooth + 540) % 360) - 180; smooth = (smooth + d * 0.18 + 360) % 360; }
     heading = smooth;
     $('#dial').style.transform = `rotate(${-heading}deg)`;
     const diff = ((qa - heading + 540) % 360) - 180;
@@ -67,10 +67,20 @@ async function renderQibla() {
     aligned = ok;
     status(ok ? '✓ You are facing the Qibla' : (diff > 0 ? `Turn right ${Math.round(diff)}°` : `Turn left ${Math.round(-diff)}°`));
   }
+  // Tilt-compensated compass heading (works when the phone is not perfectly flat)
+  function headingFrom(e) {
+    const r = Math.PI / 180, al = e.alpha * r, be = (e.beta || 0) * r, ga = (e.gamma || 0) * r;
+    const cA = Math.cos(al), sA = Math.sin(al), cB = Math.cos(be), sB = Math.sin(be), cG = Math.cos(ga), sG = Math.sin(ga);
+    const x = -cA * sG - sA * sB * cG, y = -sA * sG + cA * sB * cG;
+    let h = Math.atan2(x, y) / r; if (h < 0) h += 360;
+    return h;
+  }
+  let gotAbs = false;
   function handler(e) {
-    if (e.webkitCompassHeading != null) return update(e.webkitCompassHeading);
+    if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) return update(e.webkitCompassHeading, true);
     if (e.alpha == null) return;
-    if (e.type === 'deviceorientationabsolute' || e.absolute) update(360 - e.alpha);
+    if (e.type === 'deviceorientationabsolute' || e.absolute === true) { gotAbs = true; return update(headingFrom(e), false); }
+    if (!gotAbs) update(headingFrom(e), false); // relative fallback (less exact)
   }
   async function start() {
     if (listening) return;
@@ -81,9 +91,9 @@ async function renderQibla() {
       }
     } catch { status('Could not access the compass sensor.'); return; }
     if (!('DeviceOrientationEvent' in window)) { status(`No compass sensor found. Face ${qa.toFixed(0)}° from North using a physical compass.`); return; }
-    const evt = 'ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation';
-    window.addEventListener(evt, handler, true);
-    listening = true; onLeave(() => window.removeEventListener(evt, handler, true));
+    const evts = ['deviceorientationabsolute', 'deviceorientation'];
+    evts.forEach(n => window.addEventListener(n, handler, true));
+    listening = true; onLeave(() => evts.forEach(n => window.removeEventListener(n, handler, true)));
     $('#qStart').innerHTML = `${icon('check', 18)} Compass on`;
     status('Calibrating… hold the phone flat.');
     setTimeout(() => { if (heading === null) status(`No compass reading received. Face ${qa.toFixed(0)}° from North using a physical compass.`); }, 3500);

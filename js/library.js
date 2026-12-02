@@ -51,6 +51,7 @@ async function renderLibrary() {
 function friendlyErr(e) {
   const m = (e && e.message) || String(e);
   if (/relation .* does not exist|schema cache/i.test(m)) return 'The database tables are missing. Run supabase_setup.sql in the Supabase SQL Editor first.';
+  if (/permission denied/i.test(m)) return 'The database is missing access permissions. Run supabase_fix_permissions.sql in the Supabase SQL Editor once, then refresh.';
   if (/fetch|network/i.test(m)) return 'Network problem. Check your internet connection.';
   return m;
 }
