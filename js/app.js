@@ -110,15 +110,15 @@ async function doSignOut() {
 }
 function updateHeader() {
   const el = $('#hdrRight'); if (!el) return;
-  if (isAdmin()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>`;
-  else if (SESSION && SESSION.user) el.innerHTML = `<button class="avatar-btn" id="hdrAcc" aria-label="Your account">${esc((SESSION.user.email || '?')[0].toUpperCase())}</button>`;
+  const av = SESSION && SESSION.user ? `<a class="avatar-btn" href="#/profile" aria-label="My profile">${esc((SESSION.user.email || '?')[0].toUpperCase())}</a>` : '';
+  if (isAdmin()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>${av}`;
+  else if (SESSION && SESSION.user) el.innerHTML = av;
   else el.innerHTML = `<button class="icon-btn hdr-btn" id="hdrLogin" aria-label="Sign in">${icon('user', 22)}</button>`;
-  const a = $('#hdrAcc'); if (a) a.onclick = () => { $('#accEmail').textContent = SESSION.user.email; $('#accDlg').showModal(); };
   const l = $('#hdrLogin'); if (l) l.onclick = showLogin;
 }
 function bindAccount() {
-  $('#accClose').onclick = () => $('#accDlg').close();
-  $('#accOut').onclick = () => { $('#accDlg').close(); doSignOut(); };
+  const ic = $('#installClose'); if (ic) ic.onclick = () => $('#installDlg').close();
+  const it = $('#installTxt'); if (it) it.textContent = isIOS() ? 'On iPhone/iPad: tap the Share button in Safari, then “Add to Home Screen”.' : 'Open the browser menu (⋮) and choose “Install app” or “Add to Home screen”. If you do not see it, open this site in Chrome (Android) or Edge/Chrome (desktop).';
 }
 function enterApp() {
   $('#login').hidden = true; $('#app').hidden = false;
@@ -126,15 +126,16 @@ function enterApp() {
 }
 
 /* ---------- Router ---------- */
-const ROUTES = { home: renderHome, prayer: renderPrayer, qibla: renderQibla, quran: renderQuran, library: renderLibrary, read: renderReader, admin: renderAdmin };
+const ROUTES = { home: renderHome, prayer: renderPrayer, qibla: renderQibla, quran: renderQuran, library: renderLibrary, read: renderReader, admin: renderAdmin, profile: renderProfile };
 async function route() {
   if ($('#app').hidden) return;
   runCleanup();
   const view = $('#view'); view.onclick = null;
   const [, name = 'home', a, b] = location.hash.split('/');
   const fn = ROUTES[name] || renderHome;
-  const key = name === 'read' || name === 'admin' ? 'library' : (ROUTES[name] ? name : 'home');
-  $$('.nav-b').forEach(x => x.classList.toggle('on', x.dataset.go === key));
+  const key = name === 'profile' ? 'home' : name === 'read' || name === 'admin' ? 'library' : (ROUTES[name] ? name : 'home');
+  $$('.nav-b, .hdr-nav a').forEach(x => x.classList.toggle('on', x.dataset.go === key));
+  document.body.classList.toggle('is-home', key === 'home' && name !== 'profile');
   const banner = $('#banner');
   if (key === 'home') banner.hidden = true;
   else { banner.hidden = false; if (!bannerScene) bannerScene = Scene.create(banner, 'banner'); else bannerScene.update(); }
@@ -148,27 +149,38 @@ async function renderHome() {
   let loc = Loc.get();
   const last = store.get('lastRead');
   v.innerHTML = `
-    <section class="hero card">
+    <section class="hero-full" id="heroBox">
       <div id="heroScene"></div>
-      <div class="hero-info">
+      <div class="hero-copy">
+        <h1>EXPLORE OUR<br>COLLECTION</h1>
+        <p>DIVE INTO KNOWLEDGE, DISCOVER HERITAGE.</p>
+        <a class="pill-btn" href="#/library">LEARN MORE</a>
+      </div>
+    </section>
+    <div class="cat-wrap"><div class="cat-row">
+      <a class="cat" href="#/quran"><span class="cat-badge">${icon('quran', 24)}</span><h3>Qur’anic<br>Texts</h3><span class="cat-art">${icon('quran', 54)}</span><span class="cat-go">Al-Quran</span></a>
+      <a class="cat" href="#/prayer"><span class="cat-badge">${icon('moon', 24)}</span><h3>Prayer<br>Times</h3><span class="cat-art">${icon('moon', 54)}</span><span class="cat-go">Salah Today</span></a>
+      <a class="cat" href="#/qibla"><span class="cat-badge">${icon('compass', 24)}</span><h3>Qibla<br>Compass</h3><span class="cat-art">${icon('compass', 54)}</span><span class="cat-go">Find Makkah</span></a>
+      <a class="cat" href="#/library"><span class="cat-badge">${icon('books', 24)}</span><h3>Islamic<br>Library</h3><span class="cat-art">${icon('books', 54)}</span><span class="cat-go">Browse Books</span></a>
+    </div></div>
+    <section class="green-band"><div class="band-in">
+      <div class="clock-card">
         <div class="clock" id="clock">--:--<small>:--</small></div>
         <div class="hero-date" id="hDate"></div>
         <div class="hero-hijri" id="hHijri"></div>
         <div class="hero-next" id="hNext"></div>
       </div>
-    </section>
-    <div class="tiles">
-      <a class="tile" href="#/prayer"><span class="t-ic">${icon('moon', 28)}</span><b>Prayer Times</b><small>Daily, calculated live</small></a>
-      <a class="tile" href="#/qibla"><span class="t-ic">${icon('compass', 28)}</span><b>Qibla</b><small>Compass to Makkah</small></a>
-      <a class="tile" href="#/quran"><span class="t-ic">${icon('quran', 28)}</span><b>Al-Quran</b><small>Arabic · Bengali</small></a>
-      <a class="tile" href="#/library"><span class="t-ic">${icon('books', 28)}</span><b>Library</b><small>Books & biographies</small></a>
-    </div>
-    ${last ? `<a class="card resume" href="#/quran/${last.surah}/${last.ayah}"><span class="resume-ic">${icon('bookmark', 22)}</span>
-      <div><span class="eyebrow">Continue reading</span><strong>${esc(last.name)} · Ayah ${last.ayah}</strong></div>${icon('right')}</a>` : ''}
-    <div id="recent"></div>
-    <p class="verse" dir="auto"><span class="ar" dir="rtl">وَقُل رَّبِّ زِدْنِي عِلْمًا</span><small>“And say: My Lord, increase me in knowledge.” — Surah Ta-Ha 20:114</small></p>`;
+      ${last ? `<a class="card resume" href="#/quran/${last.surah}/${last.ayah}"><span class="resume-ic">${icon('bookmark', 22)}</span>
+        <div><span class="eyebrow">Continue reading</span><strong>${esc(last.name)} · Ayah ${last.ayah}</strong></div>${icon('right')}</a>` : ''}
+      ${isStandalone() ? '' : `<button class="card install-bar" id="homeInstall" type="button"><span class="resume-ic">${icon('download', 22)}</span><div><strong>Install the app</strong><small>Add to your home screen</small></div>${icon('right')}</button>`}
+      <div id="recent"></div>
+      <p class="verse" dir="auto"><span class="ar" dir="rtl">وَقُل رَّبِّ زِدْنِي عِلْمًا</span><small>“And say: My Lord, increase me in knowledge.” — Surah Ta-Ha 20:114</small></p>
+    </div></section>`;
 
-  const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy());
+  const hasPhoto = await new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = 'images/hero.jpg'; });
+  if (hasPhoto && $('#heroBox')) { $('#heroBox').classList.add('photo'); $('#heroScene').innerHTML = heroPhotoHtml(); }
+  else { const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy()); }
+  const hi = $('#homeInstall'); if (hi) hi.onclick = installApp;
   let hijri = '';
   try { hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()); } catch { /* ignore */ }
   const tick = () => {
@@ -181,8 +193,9 @@ async function renderHome() {
     const nx = Prayer.next(n, loc);
     $('#hNext').innerHTML = `<span>Next: <b>${esc(nx.name)}</b> <span class="ar">${nx.ar}</span></span><span>${fmtTime(nx.time)} · in ${fmtCountdown(nx.time - n)}</span>`;
   };
-  tick(); const iv = setInterval(tick, 1000); onLeave(() => clearInterval(iv));
-  Loc.auto().then(l => { loc = l; Scene.refresh(); });
+  const dn = () => { const b = $('#heroBox'); if (!b) return; const st = Scene.helpers.state(Scene.helpers.nowFn()); b.classList.toggle('night', st.k === 0); b.classList.toggle('dusk', st.k === 1); placeSkyBodies(b, st); };
+  tick(); dn(); const iv = setInterval(() => { tick(); dn(); }, 1000); onLeave(() => clearInterval(iv));
+  Loc.auto().then(l => { loc = l; Scene.refresh(); dn(); });
 
   if (sb) {
     try {
@@ -230,3 +243,39 @@ async function init() {
   countSiteView();
 }
 init();
+
+
+/* ---------- photo hero: your picture stays exactly as it is; motion + light are layered on top ---------- */
+const HERO_LIGHTS = [ // [x%, y%, size, kind] — positions on the picture
+  [20.0, 19.6, 26, 'red'], [64.6, 30.6, 26, 'red'],                                   // minaret tops (red)
+  [20.1, 46, 16, 'win'], [27.2, 73, 22, 'win'], [31.5, 74, 22, 'win'], [35.9, 75.5, 22, 'win'], [45.2, 74.6, 30, 'win'],
+  [53.8, 74.4, 22, 'win'], [57.3, 75.4, 22, 'win'], [60.7, 76, 22, 'win'], [65.8, 74.4, 22, 'win'],
+  [36.2, 59, 14, 'win'], [37.8, 59.2, 14, 'win'], [39.5, 59.4, 14, 'win'], [41.3, 59.5, 14, 'win'], [43, 59.6, 14, 'win'], [44.8, 59.6, 14, 'win'], [47.2, 59.6, 14, 'win'], [49, 59.4, 14, 'win'], [50.8, 59.4, 14, 'win'], [52.6, 59.2, 14, 'win'],
+  [21.8, 80.6, 30, 'lamp'], [50.1, 83.2, 28, 'lamp'], [61.6, 83.6, 28, 'lamp'], [69.1, 83.6, 28, 'lamp'], [80.9, 82.2, 30, 'lamp'], [97.2, 82.6, 30, 'lamp'],
+  [66.5, 60, 14, 'win'], [20, 33, 12, 'win']
+];
+function heroPhotoHtml() {
+  const layer = c => `<div class="ph-layer ${c}"></div>`;
+  const glows = HERO_LIGHTS.map(([x, y, sz, k], i) => `<i class="glow ${k}" style="left:${x}%;top:${y}%;--sz:${sz}px;--d:${(i * 0.37) % 3}s"></i>`).join('');
+  let stars = ''; let n = 0, seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  while (n < 90) {
+    const x = rnd() * 100, y = rnd() * 52;
+    if ((x < 28 && y > 6) || (x > 14 && x < 26 && y < 70) || (x > 58 && x < 70 && y > 20) || (x > 30 && x < 54 && y > 34) || (x > 70 && y > 44)) continue;
+    stars += `<b style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(1 + rnd() * 2).toFixed(1)}px;--d:${(rnd() * 4).toFixed(1)}s;--t:${(2 + rnd() * 3).toFixed(1)}s"></b>`; n++;
+  }
+  return `<div class="ph-sky"></div><div class="ph-stage">
+    <div class="ph-art"><div class="ph-layer base"></div>
+    ${layer('leaf1')}${layer('leaf2')}${layer('leaf3')}${layer('leaf4')}${layer('cloud1')}${layer('cloud2')}${layer('cloud3')}</div>
+    <div class="ph-tint"></div>
+    <div class="ph-lights">${glows}</div>
+    <div class="ph-stars">${stars}</div>
+    <div class="ph-sun" id="phSun"></div><div class="ph-moon" id="phMoon"></div>
+  </div>`;
+}
+function placeSkyBodies(box, st) {
+  const sun = $('#phSun'), moon = $('#phMoon'); if (!sun || !moon) return;
+  const put = (el, t, show) => { el.style.opacity = show ? 1 : 0; if (!show) return; el.style.left = (26 + 34 * t) + '%'; el.style.top = (24 - 17 * Math.sin(Math.PI * t)) + '%'; };
+  const sT = st.sunT, mT = st.moonT;
+  put(sun, Math.min(1, Math.max(0, sT)), sT >= 0 && sT <= 1);
+  put(moon, Math.min(1, Math.max(0, mT)), mT >= 0 && mT <= 1 && st.k !== 2);
+}
