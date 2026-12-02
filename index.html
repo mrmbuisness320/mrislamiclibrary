@@ -68,9 +68,11 @@
   <!-- ================= APP ================= -->
   <div id="app" hidden>
     <header class="app-header">
-      <div class="hdr-pat"></div>
       <div class="hdr-in">
         <a class="brand" href="#/home"><span class="brand-star"></span><span><b>MRM</b> Islamic Library</span></a>
+        <nav class="hdr-nav" aria-label="Sections">
+          <a href="#/home" data-go="home">Home</a><a href="#/prayer" data-go="prayer">Prayer</a><a href="#/qibla" data-go="qibla">Qibla</a><a href="#/quran" data-go="quran">Quran</a><a href="#/library" data-go="library">Library</a>
+        </nav>
         <div id="hdrRight"></div>
       </div>
     </header>
@@ -94,6 +96,12 @@
     </div>
   </div></dialog>
 
+  <dialog id="installDlg"><div class="dlg">
+    <h3>Install this app</h3>
+    <p class="muted" id="installTxt"></p>
+    <div class="dlg-act"><button class="btn btn-green" id="installClose" type="button">OK</button></div>
+  </div></dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -101,11 +109,14 @@
   <script src="js/config.js"></script>
   <script src="js/util.js"></script>
   <script src="js/prayer.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="js/scene.js"></script>
+  <script src="js/scene3d.js"></script>
   <script src="js/qibla.js"></script>
   <script src="js/quran.js"></script>
   <script src="js/library.js"></script>
   <script src="js/admin.js"></script>
+  <script src="js/profile.js"></script>
   <script src="js/app.js"></script>
   <script>
     /* bottom navigation labels + icons (needs util.js) */

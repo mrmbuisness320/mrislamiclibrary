@@ -1,13 +1,13 @@
 /* Service worker — makes the site installable and lets it work offline */
-const VERSION = 'mrm-islamic-v2';
+const VERSION = 'mrm-islamic-v4';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.json',
-  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/scene.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
-  'icons/icon-192.png', 'icons/icon-512.png'
+  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/scene.js', 'js/scene3d.js', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
