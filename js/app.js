@@ -126,7 +126,7 @@ function enterApp() {
 }
 
 /* ---------- Router ---------- */
-const ROUTES = { home: renderHome, prayer: renderPrayer, qibla: renderQibla, quran: renderQuran, library: renderLibrary, read: renderReader, admin: renderAdmin, profile: renderProfile };
+const ROUTES = { home: renderHome, prayer: renderPrayer, qibla: renderQibla, quran: renderQuran, library: renderLibraryRoute, read: renderReader, admin: renderAdmin, profile: renderProfile };
 async function route() {
   if ($('#app').hidden) return;
   runCleanup();
@@ -193,7 +193,15 @@ async function renderHome() {
     const nx = Prayer.next(n, loc);
     $('#hNext').innerHTML = `<span>Next: <b>${esc(nx.name)}</b> <span class="ar">${nx.ar}</span></span><span>${fmtTime(nx.time)} · in ${fmtCountdown(nx.time - n)}</span>`;
   };
-  const dn = () => { const b = $('#heroBox'); if (!b) return; const st = Scene.helpers.state(Scene.helpers.nowFn()); b.classList.toggle('night', st.k === 0); b.classList.toggle('dusk', st.k === 1); placeSkyBodies(b, st); };
+  const dn = () => {
+    const b = $('#heroBox'); if (!b) return; const st = Scene.helpers.state(Scene.helpers.nowFn());
+    const k = st.k, cl = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
+    b.classList.toggle('night', k < 0.5);
+    b.style.setProperty('--ni', cl(1 - k).toFixed(3));                 // how dark the night is
+    b.style.setProperty('--tw', cl(1 - Math.abs(k - 1)).toFixed(3));   // sunrise / sunset glow
+    b.style.setProperty('--lt', cl(3 * (1 - k)).toFixed(3));           // mosque lights
+    placeSkyBodies(b, st);
+  };
   tick(); dn(); const iv = setInterval(() => { tick(); dn(); }, 1000); onLeave(() => clearInterval(iv));
   Loc.auto().then(l => { loc = l; Scene.refresh(); dn(); });
 
@@ -246,17 +254,18 @@ init();
 
 
 /* ---------- photo hero: your picture stays exactly as it is; motion + light are layered on top ---------- */
-const HERO_LIGHTS = [ // [x%, y%, size, kind] — positions on the picture
-  [20.0, 19.6, 26, 'red'], [64.6, 30.6, 26, 'red'],                                   // minaret tops (red)
-  [20.1, 46, 16, 'win'], [27.2, 73, 22, 'win'], [31.5, 74, 22, 'win'], [35.9, 75.5, 22, 'win'], [45.2, 74.6, 30, 'win'],
-  [53.8, 74.4, 22, 'win'], [57.3, 75.4, 22, 'win'], [60.7, 76, 22, 'win'], [65.8, 74.4, 22, 'win'],
-  [36.2, 59, 14, 'win'], [37.8, 59.2, 14, 'win'], [39.5, 59.4, 14, 'win'], [41.3, 59.5, 14, 'win'], [43, 59.6, 14, 'win'], [44.8, 59.6, 14, 'win'], [47.2, 59.6, 14, 'win'], [49, 59.4, 14, 'win'], [50.8, 59.4, 14, 'win'], [52.6, 59.2, 14, 'win'],
-  [21.8, 80.6, 30, 'lamp'], [50.1, 83.2, 28, 'lamp'], [61.6, 83.6, 28, 'lamp'], [69.1, 83.6, 28, 'lamp'], [80.9, 82.2, 30, 'lamp'], [97.2, 82.6, 30, 'lamp'],
-  [66.5, 60, 14, 'win'], [20, 33, 12, 'win']
+const HERO_LIGHTS = [ // [x%, y%, kind, scale] — centre of each light, as % of the picture
+  [20.0, 19.4, 'red'], [64.6, 30.4, 'red'],                                         // minaret tops (red beacons)
+  [20.1, 46.2, 'tow'], [20.0, 33, 'tow'], [64.7, 52, 'tow'], [64.7, 40, 'tow'],      // minaret slit windows
+  [27.2, 73.2, 'arch'], [31.5, 74.2, 'arch'], [35.9, 75.4, 'arch'], [45.2, 75.4, 'arch', 1.45],
+  [53.8, 74.6, 'arch'], [57.3, 75.6, 'arch'], [60.7, 76, 'arch'], [65.8, 74.6, 'arch'],
+  [36.4, 59, 'dome'], [38.1, 59.3, 'dome'], [39.8, 59.4, 'dome'], [41.5, 59.5, 'dome'], [43.2, 59.6, 'dome'], [44.9, 59.6, 'dome'],
+  [47.3, 59.6, 'dome'], [49, 59.4, 'dome'], [50.7, 59.3, 'dome'], [52.4, 59, 'dome'], [66.4, 59.6, 'dome'],
+  [21.8, 80.4, 'lamp'], [50.1, 83.1, 'lamp'], [61.6, 83.5, 'lamp'], [69.1, 83.5, 'lamp'], [80.9, 82.1, 'lamp'], [97.2, 82.5, 'lamp']
 ];
 function heroPhotoHtml() {
   const layer = c => `<div class="ph-layer ${c}"></div>`;
-  const glows = HERO_LIGHTS.map(([x, y, sz, k], i) => `<i class="glow ${k}" style="left:${x}%;top:${y}%;--sz:${sz}px;--d:${(i * 0.37) % 3}s"></i>`).join('');
+  const glows = '<i class="wash"></i><i class="wash w2"></i>' + HERO_LIGHTS.map(([x, y, k, sc], i) => `<i class="glow ${k}" style="left:${x}%;top:${y}%;--sc:${sc || 1};--d:${((i * 0.73) % 4).toFixed(2)}s"></i>`).join('');
   let stars = ''; let n = 0, seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   while (n < 90) {
     const x = rnd() * 100, y = rnd() * 52;
@@ -266,7 +275,7 @@ function heroPhotoHtml() {
   return `<div class="ph-sky"></div><div class="ph-stage">
     <div class="ph-art"><div class="ph-layer base"></div>
     ${layer('leaf1')}${layer('leaf2')}${layer('leaf3')}${layer('leaf4')}${layer('cloud1')}${layer('cloud2')}${layer('cloud3')}</div>
-    <div class="ph-tint"></div>
+    <div class="ph-warm"></div><div class="ph-dawn"></div><div class="ph-tint"></div>
     <div class="ph-lights">${glows}</div>
     <div class="ph-stars">${stars}</div>
     <div class="ph-sun" id="phSun"></div><div class="ph-moon" id="phMoon"></div>
@@ -274,8 +283,18 @@ function heroPhotoHtml() {
 }
 function placeSkyBodies(box, st) {
   const sun = $('#phSun'), moon = $('#phMoon'); if (!sun || !moon) return;
-  const put = (el, t, show) => { el.style.opacity = show ? 1 : 0; if (!show) return; el.style.left = (26 + 34 * t) + '%'; el.style.top = (24 - 17 * Math.sin(Math.PI * t)) + '%'; };
+  const tw = parseFloat(box.style.getPropertyValue('--tw')) || 0;
   const sT = st.sunT, mT = st.moonT;
-  put(sun, Math.min(1, Math.max(0, sT)), sT >= 0 && sT <= 1);
-  put(moon, Math.min(1, Math.max(0, mT)), mT >= 0 && mT <= 1 && st.k !== 2);
+  // sun: rises on the right (east side of the picture), climbs, sets on the left; low + big + red near the horizon
+  if (sT !== null && sT >= 0 && sT <= 1) {
+    const t = sT; sun.style.left = (76 - 50 * t) + '%'; sun.style.top = (50 - 43 * Math.sin(Math.PI * t)) + '%';
+    sun.style.opacity = Math.min(1, t * 25, (1 - t) * 25);
+  } else sun.style.opacity = 0;
+  sun.classList.toggle('low', tw > 0.25);
+  if (mT !== null && mT >= 0 && mT <= 1 && st.k < 1.5) {
+    moon.style.left = (30 + 36 * mT) + '%'; moon.style.top = (22 - 15 * Math.sin(Math.PI * mT)) + '%';
+    moon.style.opacity = Math.min(1, mT * 12, (1 - mT) * 12) * (1 - Math.min(1, Math.max(0, st.k - 1) * 2));
+  } else moon.style.opacity = 0;
 }
+
+function renderLibraryRoute(sub, id) { return sub === "album" && id ? renderAlbum(id) : renderLibrary(); }

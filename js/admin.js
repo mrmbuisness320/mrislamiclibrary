@@ -95,9 +95,9 @@ async function renderAdmin() {
     $('#goLogin').onclick = () => showLogin(); return;
   }
   v.innerHTML = pageHead('Admin panel', 'Signed in as ' + SESSION.user.email) + loadingBlock('Loading dashboard…');
-  let books, views = 0, users = null, recent = [];
+  let books, albums = [], views = 0, users = null, recent = [];
   try {
-    books = await loadBooks(true);
+    books = await loadBooks(true); albums = await loadAlbums(true);
     const r = await sb.from('site_stats').select('total_views').eq('id', 1).maybeSingle();
     views = r.data ? Number(r.data.total_views) || 0 : 0;
     try {
@@ -139,6 +139,27 @@ async function renderAdmin() {
     </div>
 
     <div class="card">
+      <h3 class="card-title">${icon('books', 18)} Albums <small class="muted">(a series, e.g. “Hadith books” or “Prophets”)</small></h3>
+      ${albums.length ? albums.map(a => `<div class="vrow urow"><span class="vt">${esc(a.title)}</span><span class="muted small">${books.filter(b => b.album_id === a.id).length} books</span>
+        <button class="icon-btn" data-al="ren" data-id="${esc(a.id)}" aria-label="Rename">${icon('edit', 16)}</button><button class="icon-btn danger" data-al="del" data-id="${esc(a.id)}" aria-label="Delete album">${icon('trash', 16)}</button></div>`).join('') : '<p class="muted small">No albums yet. Create the first one below. <b>If this shows an error, run <code>supabase_update_v3.sql</code> once.</b></p>'}
+      <div class="two"><label class="field"><span>New album name</span><input id="alTitle" placeholder="e.g. Hadith"></label>
+        <label class="field"><span>Short note (optional)</span><input id="alDesc" placeholder="e.g. All volumes"></label></div>
+      <button class="btn btn-gold btn-block" id="alGo" type="button">${icon('plus', 18)} Create album</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('book', 18)} Split one PDF into sections</h3>
+      <p class="muted small">Make separate entries (e.g. one per prophet) from a single PDF — no extra storage used. Each line: <b>Name | first page | last page</b>.</p>
+      <label class="field"><span>Book (PDF)</span><select id="secParent">${books.filter(b => b.file_type === 'pdf' && !b.page_from).map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}</select></label>
+      <div class="two"><label class="field"><span>Put into album</span><select id="secAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+        <label class="field"><span>Category</span><input id="secCat" value="Prophets"></label></div>
+      <div class="seg"><button type="button" class="seg-b" data-pre="1">Prophets · Part 1</button><button type="button" class="seg-b" data-pre="2">Prophets · Part 2</button></div>
+      <label class="field"><span>Sections</span><textarea id="secLines" rows="8" placeholder="Name | 12 | 50"></textarea></label>
+      <button class="btn btn-green btn-block" id="secGo" type="button">${icon('plus', 18)} Create sections</button>
+      <p class="muted small" id="secStatus" role="status"></p>
+    </div>
+
+    <div class="card">
       <h3 class="card-title">${icon('plus', 18)} Add a book</h3>
       <div class="seg"><button class="seg-b ${ADMIN.mode === 'upload' ? 'on' : ''}" data-m="upload">${icon('upload', 16)} Upload file</button>
         <button class="seg-b ${ADMIN.mode === 'link' ? 'on' : ''}" data-m="link">${icon('link', 16)} From link</button></div>
@@ -147,7 +168,7 @@ async function renderAdmin() {
           <label class="field"><span>PDF or text file</span><input type="file" id="fFile" accept=".pdf,.txt,.md,.epub,.doc,.docx,application/pdf,text/plain"></label>
         </div>
         <div id="srcLink" ${ADMIN.mode === 'link' ? '' : 'hidden'}>
-          <label class="field"><span>Book link (direct PDF/text link works best)</span><input type="url" id="fUrl" placeholder="https://…/book.pdf"></label>
+          <label class="field"><span>Book link <small class="muted">(Google Drive “Anyone with the link” works too)</small></span><input type="url" id="fUrl" placeholder="https://…/book.pdf"></label>
           <label class="check"><input type="checkbox" id="fCopy"> <span>Save a copy in my storage <small class="muted">(only works if the other website allows copying)</small></span></label>
         </div>
         <label class="field"><span>Title <small class="muted">(leave empty to detect automatically)</small></span><input type="text" id="fTitle" placeholder="e.g. Bangla Behesti Zewar — Part 1"></label>
@@ -155,6 +176,8 @@ async function renderAdmin() {
           <label class="field"><span>Author</span><input type="text" id="fAuthor" placeholder="Author name"></label>
           <label class="field"><span>Category</span><input type="text" id="fCat" list="catList" placeholder="Seerah, Hadith, Fiqh…" value="General"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
         </div>
+        <div class="two"><label class="field"><span>Album <small class="muted">(optional)</small></span><select id="fAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+          <label class="field"><span>Volume no. <small class="muted">(optional)</small></span><input type="number" id="fVol" min="1" placeholder="1"></label></div>
         <label class="field"><span>Cover photo <small class="muted">(optional — made automatically if empty)</small></span><input type="file" id="fCover" accept="image/*"></label>
         <button class="btn btn-green btn-block" id="fGo" type="submit">${icon('plus', 18)} Add book</button>
         <p class="muted small" id="fStatus" role="status"></p>
@@ -172,7 +195,7 @@ async function renderAdmin() {
       ${books.length ? books.map(b => `<div class="mrow" data-id="${esc(b.id)}">
         <div class="m-cover"><div class="cover">${coverHtml(b)}</div></div>
         <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')}</small>
-          <small>${esc((b.file_type || '').toUpperCase())} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views</small></div>
+          <small>${esc((b.file_type || '').toUpperCase())}${b.page_from ? ' · pages ' + b.page_from + '–' + b.page_to : ''}${b.album_id && albums.find(a => a.id === b.album_id) ? ' · ' + esc(albums.find(a => a.id === b.album_id).title) : ''} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views</small></div>
         <div class="m-act"><button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit', 18)}</button>
           <button class="icon-btn danger" data-act="del" aria-label="Delete">${icon('trash', 18)}</button></div></div>`).join('') : '<p class="muted">No books yet.</p>'}
     </div>
@@ -182,6 +205,8 @@ async function renderAdmin() {
       <label class="field"><span>Title</span><input id="eTitle" required></label>
       <div class="two"><label class="field"><span>Author</span><input id="eAuthor"></label>
         <label class="field"><span>Category</span><input id="eCat" list="catList"></label></div>
+      <div class="two"><label class="field"><span>Album</span><select id="eAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+        <label class="field"><span>Volume no.</span><input type="number" id="eVol" min="1"></label></div>
       <label class="field"><span>Replace cover photo</span><input type="file" id="eCover" accept="image/*"></label>
       <label class="check"><input type="checkbox" id="eRegen"> <span>Generate a new automatic cover</span></label>
       <label class="check"><input type="checkbox" id="eReset"> <span>Reset view counter to 0</span></label>
@@ -192,6 +217,14 @@ async function renderAdmin() {
 
   $('#aOut2').onclick = doSignOut;
   $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
+  $('#alGo').onclick = adminCreateAlbum;
+  $('#secGo').onclick = adminCreateSections;
+  $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
+  $$('[data-al]').forEach(b => b.onclick = async () => {
+    const a = albums.find(x => String(x.id) === b.dataset.id); if (!a) return;
+    if (b.dataset.al === 'ren') { const t = prompt('Album name', a.title); if (!t || !t.trim()) return; const { error } = await sb.from('albums').update({ title: t.trim() }).eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else renderAdmin(); }
+    else if (confirm(`Delete the album “${a.title}”?\n\nThe books inside are kept — they just leave the album.`)) { const { error } = await sb.from('albums').delete().eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else { toast('Album deleted'); renderAdmin(); } }
+  });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
   $('#view').onclick = async e => {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
@@ -200,13 +233,73 @@ async function renderAdmin() {
   };
 }
 
+
+/* Prophet chapters of "Nobider Kahini" (Dr. Asadullah Al-Ghalib) — page numbers = PDF page numbers */
+const PROPHET_PRESETS = {
+  1: `হযরত আদম (আঃ) | 12 | 50
+হযরত নূহ (আঃ) | 51 | 72
+হযরত ইদরীস (আঃ) | 73 | 75
+হযরত হূদ (আঃ) | 76 | 90
+হযরত ছালেহ (আঃ) | 91 | 104
+হযরত ইবরাহীম (আঃ) | 105 | 151
+হযরত লূত (আঃ) | 152 | 162
+হযরত ইসমাঈল (আঃ) | 163 | 168
+হযরত ইসহাক (আঃ) | 169 | 169
+হযরত ইয়াকূব (আঃ) | 170 | 173
+হযরত ইউসুফ (আঃ) | 174 | 252
+হযরত আইয়ূব (আঃ) | 253 | 261
+হযরত শু‘আইব (আঃ) | 262 | 273`,
+  2: `হযরত মূসা ও হারূণ (আঃ) | 9 | 111
+হযরত ইউনুস (আঃ) | 112 | 118
+হযরত দাঊদ (আঃ) | 119 | 137
+হযরত সুলায়মান (আঃ) | 138 | 164
+হযরত ইলিয়াস (আঃ) | 165 | 170
+হযরত আল-ইয়াসা‘ (আঃ) | 171 | 171
+হযরত যুল-কিফল (আঃ) | 172 | 177
+হযরত যাকারিয়া ও ইয়াহইয়া (আঃ) | 178 | 184
+হযরত ঈসা (আঃ) | 185 | 210`
+};
+
+async function adminCreateAlbum() {
+  const t = $('#alTitle').value.trim(); if (!t) { toast('Type an album name first'); return; }
+  const { error } = await sb.from('albums').insert({ title: t, description: $('#alDesc').value.trim(), sort: albums.length });
+  if (error) { toast('Could not create: ' + friendlyErr(error), 5000); return; }
+  toast('Album created ✓'); renderAdmin();
+}
+
+async function adminCreateSections() {
+  const st = $('#secStatus'); const say = t => { st.textContent = t; };
+  const parent = BOOKS.find(b => String(b.id) === $('#secParent').value);
+  if (!parent) { say('Choose the book (PDF) first.'); return; }
+  if (parent.file_type !== 'pdf') { say('Sections only work with PDF books that are uploaded or linked as a direct PDF (not Google Drive links).'); return; }
+  const rows = $('#secLines').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('|').map(x => x.trim()));
+  const bad = rows.find(r => r.length < 3 || !(+r[1] > 0) || !(+r[2] >= +r[1]));
+  if (!rows.length || bad) { say('Each line must look like:  Name | first page | last page' + (bad ? '   — check: ' + bad.join(' | ') : '')); return; }
+  const album_id = $('#secAlbum').value || null;
+  $('#secGo').disabled = true;
+  try {
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      say(`Making ${i + 1} of ${rows.length}: ${r[0]}…`);
+      const cover = await generateCover(r[0], parent.author || '');
+      const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
+      const { error } = await sb.from('books').insert({ title: r[0], author: parent.author || '', category: $('#secCat').value.trim() || parent.category || 'General',
+        file_url: parent.file_url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size,
+        album_id, volume: i + 1, page_from: +r[1], page_to: +r[2] });
+      if (error) throw error; n++;
+    }
+    toast(n + ' sections created ✓'); BOOKS = null; renderAdmin();
+  } catch (e) { say('Stopped: ' + friendlyErr(e)); }
+  $('#secGo').disabled = false;
+}
+
 async function adminAddBook() {
   const st = $('#fStatus'), go = $('#fGo'); const say = t => { st.textContent = t; };
   go.disabled = true; st.classList.remove('err-text');
   const uploaded = [];
   try {
     let title = $('#fTitle').value.trim(), author = $('#fAuthor').value.trim(), category = $('#fCat').value.trim() || 'General';
-    let file_url, file_path = null, file_type, file_size = 0, coverBlob = null, coverType = 'image/jpeg';
+    let file_url, file_path = null, file_type, file_size = 0, driveCover = null, coverBlob = null, coverType = 'image/jpeg';
     if (ADMIN.mode === 'upload') {
       const f = $('#fFile').files[0]; if (!f) throw new Error('Please choose a file first.');
       file_type = typeFromName(f.name, 'file'); if (!title) title = titleFromName(f.name);
@@ -217,8 +310,10 @@ async function adminAddBook() {
     } else {
       const url = $('#fUrl').value.trim();
       if (!/^https?:\/\//i.test(url)) throw new Error('Please paste a full link starting with http:// or https://');
-      file_type = typeFromName(url, 'link'); if (!title) title = titleFromUrl(url);
-      if ($('#fCopy').checked) {
+      const did = driveId(url);
+      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title) title = did ? 'Untitled book (edit the title)' : titleFromUrl(url);
+      if (did) { file_url = url; driveCover = driveThumb(did); }
+      else if ($('#fCopy').checked) {
         say('Downloading from the link…');
         let blob; try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob(); }
         catch { throw new Error('That website does not allow copying. Untick “Save a copy” to add it as a link, or download the file and upload it.'); }
@@ -234,12 +329,18 @@ async function adminAddBook() {
     }
     const custom = $('#fCover').files[0];
     if (custom) { coverBlob = custom; coverType = custom.type || 'image/jpeg'; }
+    if (driveCover && !custom) {
+      say('Saving book…');
+      const { error: e2 } = await sb.from('books').insert({ title, author, category, file_url, file_path: null, file_type: 'drive', file_size: 0, cover_url: driveCover, cover_path: null, cover_size: 0, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null });
+      if (e2) throw e2;
+      toast('Book added ✓ — Drive books keep their files in Google Drive'); BOOKS = null; renderAdmin(); return;
+    }
     if (!coverBlob) { say('Designing a cover…'); coverBlob = await generateCover(title, author); coverType = 'image/jpeg'; }
     say('Saving cover…');
     const cover_path = `covers/${uid()}.${coverType.includes('png') ? 'png' : coverType.includes('webp') ? 'webp' : 'jpg'}`;
     const cover_url = await uploadTo(cover_path, coverBlob, coverType); uploaded.push(cover_path);
     say('Saving book…');
-    const { error } = await sb.from('books').insert({ title, author, category, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size });
+    const { error } = await sb.from('books').insert({ title, author, category, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null });
     if (error) throw error;
     toast('Book added ✓'); BOOKS = null; renderAdmin();
   } catch (e) {
@@ -250,12 +351,12 @@ async function adminAddBook() {
 
 function openEdit(book) {
   const dlg = $('#editDlg'); $('#eTitle').value = book.title; $('#eAuthor').value = book.author || ''; $('#eCat').value = book.category || 'General';
-  $('#eCover').value = ''; $('#eRegen').checked = false; $('#eReset').checked = false; $('#eStatus').textContent = '';
+  $('#eAlbum').value = book.album_id || ''; $('#eVol').value = book.volume || ''; $('#eCover').value = ''; $('#eRegen').checked = false; $('#eReset').checked = false; $('#eStatus').textContent = '';
   $('#eCancel').onclick = () => dlg.close();
   $('#editForm').onsubmit = async e => {
     e.preventDefault(); const s = $('#eStatus'), b = $('#eSave'); b.disabled = true; s.textContent = 'Saving…';
     try {
-      const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General' };
+      const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General', album_id: $('#eAlbum').value || null, volume: +$('#eVol').value || null };
       const f = $('#eCover').files[0]; let blob = null, type = 'image/jpeg';
       if (f) { blob = f; type = f.type || 'image/jpeg'; } else if ($('#eRegen').checked) blob = await generateCover(patch.title, patch.author);
       if (blob) {

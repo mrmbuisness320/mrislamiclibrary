@@ -11,6 +11,19 @@ async function loadBooks(force = false) {
   return BOOKS;
 }
 
+let ALBUMS = null;
+async function loadAlbums(force = false) {
+  if (ALBUMS && !force) return ALBUMS;
+  try {
+    const { data, error } = await sb.from('albums').select('*').order('sort', { ascending: true }).order('created_at', { ascending: true });
+    if (error) throw error;
+    ALBUMS = data || [];
+  } catch { ALBUMS = []; }   // albums table not created yet → library still works
+  return ALBUMS;
+}
+const sortInAlbum = (a, b) => (a.volume ?? 9999) - (b.volume ?? 9999) || (a.page_from ?? 0) - (b.page_from ?? 0) || String(a.title).localeCompare(String(b.title), 'bn');
+const bookTag = b => b.page_from ? `Pages ${b.page_from}–${b.page_to}` : (b.volume ? `Volume ${b.volume}` : '');
+
 const coverFallback = b => `<div class="cover-fb"><span>${esc(b.title)}</span></div>`;
 const coverHtml = b => b.cover_url
   ? `<img loading="lazy" src="${esc(b.cover_url)}" alt="Cover of ${esc(b.title)}" onerror="this.outerHTML=coverFallback({title:this.alt.replace('Cover of ','')})">`
@@ -29,23 +42,60 @@ async function renderLibrary() {
     $('#bGrid').innerHTML = `<div class="card notice"><h3>The library is empty</h3><p>${isAdmin() ? 'Open the admin panel to add your first book.' : 'Books will appear here soon, in shaa Allah.'}</p></div>`;
     return;
   }
+  const albums = await loadAlbums(true);
+  const bookCount = id => books.filter(b => b.album_id === id).length;
   let q = '', cat = 'All';
   const cats = ['All', ...new Set(books.map(b => b.category || 'General'))];
   const drawChips = () => { $('#chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join(''); };
   const drawGrid = () => {
+    const searching = !!q || cat !== 'All';
     const f = books.filter(b => (cat === 'All' || (b.category || 'General') === cat) &&
-      (!q || (b.title + ' ' + (b.author || '') + ' ' + (b.category || '')).toLowerCase().includes(q)));
-    $('#bGrid').innerHTML = f.length ? `<div class="books">${f.map(b => `
+      (!q || (b.title + ' ' + (b.author || '') + ' ' + (b.category || '')).toLowerCase().includes(q)) &&
+      (searching || !b.album_id));
+    const al = !searching && albums.length ? `<h3 class="sec-h">${icon('books', 18)} Albums</h3><div class="books albums">${albums.map(a => `
+      <a class="book album" href="#/library/album/${esc(a.id)}">
+        <div class="cover stack">${a.cover_url ? `<img loading="lazy" src="${esc(a.cover_url)}" alt="">` : albumCover(a, books)}</div>
+        <div class="b-title">${esc(a.title)}</div>
+        <div class="b-meta">${bookCount(a.id)} ${bookCount(a.id) === 1 ? 'book' : 'books'}</div>
+      </a>`).join('')}</div>${f.length ? `<h3 class="sec-h">${icon('book', 18)} Other books</h3>` : ''}` : '';
+    $('#bGrid').innerHTML = al + (f.length ? `<div class="books">${f.map(b => `
       <a class="book" href="#/read/${esc(b.id)}">
         <div class="cover">${coverHtml(b)}</div>
         <div class="b-title">${esc(b.title)}</div>
         <div class="b-author">${esc(b.author || '')}</div>
         <div class="b-meta">${icon('eye', 14)} ${fmtNum(b.views)}</div>
-      </a>`).join('')}</div>` : '<p class="muted center pad">No books match your search.</p>';
+      </a>`).join('')}</div>` : (al ? '' : '<p class="muted center pad">No books match your search.</p>'));
   };
   drawChips(); drawGrid();
   $('#bq').oninput = e => { q = e.target.value.trim().toLowerCase(); drawGrid(); };
   $('#chips').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.c; drawChips(); drawGrid(); };
+}
+
+function albumCover(a, books) {
+  const first = books.filter(b => b.album_id === a.id).sort(sortInAlbum).find(b => b.cover_url);
+  return first ? `<img loading="lazy" src="${esc(first.cover_url)}" alt="">` : coverFallback(a);
+}
+
+async function renderAlbum(id) {
+  const v = $('#view');
+  if (!sb) { v.innerHTML = notConnectedBlock(); return; }
+  v.innerHTML = loadingBlock('Opening album…');
+  let books, albums;
+  try { books = await loadBooks(true); albums = await loadAlbums(true); }
+  catch (e) { v.innerHTML = errorBlock('Could not open album', friendlyErr(e)); return; }
+  const a = albums.find(x => String(x.id) === String(id));
+  if (!a) { v.innerHTML = errorBlock('Album not found', 'It may have been removed.') + `<p class="center"><a class="btn btn-green" href="#/library">Back to library</a></p>`; return; }
+  const list = books.filter(b => b.album_id === a.id).sort(sortInAlbum);
+  v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
+      <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div></div>
+    ${a.description ? `<p class="muted center pad">${esc(a.description)}</p>` : ''}
+    ${list.length ? `<div class="alist">${list.map(b => `
+      <a class="arow" href="#/read/${esc(b.id)}">
+        <div class="cover sm">${coverHtml(b)}</div>
+        <div class="a-mid"><strong>${esc(b.title)}</strong><small>${esc([bookTag(b), b.author].filter(Boolean).join(' · '))}</small></div>
+        ${icon('right', 18)}
+      </a>`).join('')}</div>` : '<div class="card notice"><p>This album has no books yet.</p></div>'}`;
+  window.scrollTo(0, 0);
 }
 
 function friendlyErr(e) {
@@ -71,15 +121,16 @@ async function renderReader(id) {
   countBookView(book);
   v.innerHTML = `
     <div class="reader-head">
-      <a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
+      <a class="icon-btn" href="${book.album_id ? '#/library/album/' + esc(book.album_id) : '#/library'}" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
-      <a class="icon-btn" href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener" download aria-label="Download / open original">${icon('download')}</a>
+      <a class="icon-btn" href="${esc(dlUrl(book))}" target="_blank" rel="noopener" download aria-label="Download / open original">${icon('download')}</a>
     </div>
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
   try {
     if (book.file_type === 'pdf') await mountPdf(book, host);
     else if (book.file_type === 'txt') await mountText(book, host);
+    else if (book.file_type === 'drive') mountDrive(book, host);
     else mountOpen(book, host);
   } catch (e) {
     host.innerHTML = `<div class="card notice"><h3>Could not display inside the app</h3><p>${esc(friendlyErr(e))}</p>
@@ -99,6 +150,14 @@ async function countBookView(book) {
   } catch { /* ignore */ }
 }
 
+const dlUrl = b => { const d = driveId(b.file_url); return safeUrl(d ? driveDownload(d) : b.file_url); };
+function mountDrive(book, host) {
+  const id = driveId(book.file_url);
+  if (!id) return mountOpen(book, host);
+  host.innerHTML = `<div class="drive-wrap"><iframe class="drive-frame" src="${esc(drivePreview(id))}" allow="autoplay" loading="lazy" title="${esc(book.title)}"></iframe></div>
+    <p class="muted small center">If the book does not show, <a href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener">open it in Google Drive</a>.</p>`;
+}
+
 function mountOpen(book, host) {
   host.innerHTML = `<div class="card center open-card">
     <div class="cover big">${coverHtml(book)}</div>
@@ -111,9 +170,10 @@ async function mountText(book, host) {
   if (!r.ok) throw new Error('File could not be loaded (' + r.status + ').');
   const text = await r.text();
   let size = store.get('txtSize') || 19;
-  host.innerHTML = `<div class="text-tools"><button class="icon-btn" id="tM">${icon('minus', 16)}</button><span>Aa</span><button class="icon-btn" id="tP">${icon('plus', 16)}</button></div>
+  host.innerHTML = `<div class="text-tools"><button class="icon-btn say" id="tSay" aria-label="Listen">${icon('volume', 18)}</button><button class="icon-btn" id="tM">${icon('minus', 16)}</button><span>Aa</span><button class="icon-btn" id="tP">${icon('plus', 16)}</button></div>
     <article class="text-reader" id="txt" style="font-size:${size}px"></article>`;
   $('#txt').textContent = text;
+  $('#tSay').onclick = e => Speech.say(text, /[\u0980-\u09FF]/.test(text.slice(0, 400)) ? 'bn-BD' : 'en-US', e.currentTarget);
   const set = d => { size = Math.min(34, Math.max(14, size + d)); $('#txt').style.fontSize = size + 'px'; store.set('txtSize', size); };
   $('#tM').onclick = () => set(-2); $('#tP').onclick = () => set(2);
   const key = 'scroll_' + book.id, y = store.get(key);
@@ -127,11 +187,13 @@ async function mountPdf(book, host) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
   const pdf = await pdfjsLib.getDocument({ url: book.file_url }).promise;
   const key = 'pg_' + book.id;
-  let page = Math.min(pdf.numPages, Math.max(1, store.get(key) || 1)), zoom = 1, token = 0, cur = null;
+  const lo = Math.min(pdf.numPages, Math.max(1, book.page_from || 1)), hi = Math.min(pdf.numPages, Math.max(lo, book.page_to || pdf.numPages));
+  const sec = !!book.page_from;
+  let page = Math.min(hi, Math.max(lo, store.get(key) || lo)), zoom = 1, token = 0, cur = null;
   host.innerHTML = `
     <div class="pdf-bar">
       <button class="icon-btn" id="pPrev" aria-label="Previous page">${icon('left')}</button>
-      <span class="pg"><input id="pNo" type="number" min="1" max="${pdf.numPages}" value="${page}"> / ${pdf.numPages}</span>
+      <span class="pg"><input id="pNo" type="number" min="${lo}" max="${hi}" value="${page}"> / ${hi}</span>
       <button class="icon-btn" id="pNext" aria-label="Next page">${icon('right')}</button>
       <span class="sp"></span>
       <button class="icon-btn" id="zM" aria-label="Zoom out">${icon('minus', 16)}</button>
@@ -155,9 +217,9 @@ async function mountPdf(book, host) {
     try { await cur.promise; } catch (e) { if (!e || e.name !== 'RenderingCancelledException') throw e; }
     $('#pNo').value = page; store.set(key, page);
   }
-  const go = p => { p = Math.min(pdf.numPages, Math.max(1, p | 0)); if (p === page) return; page = p; draw(); stage.scrollTop = 0; window.scrollTo(0, 0); };
+  const go = p => { p = Math.min(hi, Math.max(lo, p | 0)); if (p === page) return; page = p; draw(); stage.scrollTop = 0; window.scrollTo(0, 0); };
   $('#pPrev').onclick = () => go(page - 1); $('#pNext').onclick = () => go(page + 1);
-  $('#pNo').onchange = e => go(+e.target.value || 1);
+  $('#pNo').onchange = e => go(+e.target.value || lo);
   $('#zP').onclick = () => { zoom = Math.min(3, zoom + 0.25); draw(); };
   $('#zM').onclick = () => { zoom = Math.max(0.5, zoom - 0.25); draw(); };
   const key2 = e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') go(page + 1); if (e.key === 'ArrowLeft') go(page - 1); };

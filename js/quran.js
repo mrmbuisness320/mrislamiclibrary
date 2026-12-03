@@ -95,7 +95,7 @@ async function renderSurah(n, focusAyah) {
   const trLabel = bn ? 'Bengali transliteration' : 'Transliteration (English letters)';
 
   const ayahs = ar.ayahs.map((a, i) => {
-    let text = a.text, translit = bn ? (bn[i] || '') : (en && en.ayahs[i] ? en.ayahs[i].text : '');
+    let text = a.text, translit = bn ? (bn[i] || '') : '';   // English-letter transliteration is not shown (Bengali only)
     if (strip && i === 0) {
       text = text.split(' ').slice(4).join(' ');
       if (!bn && /^bismi/i.test(translit)) translit = translit.split(' ').slice(4).join(' ');
@@ -111,8 +111,9 @@ async function renderSurah(n, focusAyah) {
       <span class="sh-no">${n}</span>
     </div>
     <div class="q-tools">
-      <label class="toggle"><input type="checkbox" id="tTr" ${S.tr ? 'checked' : ''}><i></i><span>Transliteration</span></label>
-      <label class="toggle"><input type="checkbox" id="tBn" ${S.bn ? 'checked' : ''}><i></i><span>Bengali</span></label>
+      ${bn ? `<label class="toggle"><input type="checkbox" id="tTr" ${S.tr ? 'checked' : ''}><i></i><span>Bengali pronunciation</span></label>` : ''}
+      <label class="toggle"><input type="checkbox" id="tBn" ${S.bn ? 'checked' : ''}><i></i><span>Bengali meaning</span></label>
+      <button class="btn btn-ghost btn-sm say" id="sayAll" type="button">${icon('volume', 16)} Listen to all</button>
       <div class="size-ctl"><button class="icon-btn" id="szM" aria-label="Smaller text">${icon('minus', 16)}</button><span>Aa</span><button class="icon-btn" id="szP" aria-label="Larger text">${icon('plus', 16)}</button></div>
     </div>
     ${strip ? `<div class="bismillah-big">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>` : ''}
@@ -120,7 +121,8 @@ async function renderSurah(n, focusAyah) {
       ${ayahs.map(a => `
         <article class="ayah" id="ay${a.no}" data-no="${a.no}">
           <div class="ay-top"><span class="ay-no">${a.no}</span>
-            <button class="icon-btn mark" data-no="${a.no}" aria-label="Bookmark this ayah">${icon('bookmark', 18)}</button></div>
+            <span class="ay-act"><button class="icon-btn say" data-say="${a.no}" aria-label="Listen to the Bengali meaning">${icon('volume', 18)}</button>
+            <button class="icon-btn mark" data-no="${a.no}" aria-label="Bookmark this ayah">${icon('bookmark', 18)}</button></span></div>
           <p class="ay-ar" dir="rtl" lang="ar">${esc(a.ar)}</p>
           ${a.tl ? `<p class="ay-tr"><small>${trLabel}</small>${esc(a.tl)}</p>` : ''}
           ${a.bn ? `<p class="ay-bn"><small>Bengali translation</small>${esc(a.bn)}</p>` : ''}
@@ -133,11 +135,14 @@ async function renderSurah(n, focusAyah) {
 
   const box = $('#ayahs');
   const save = () => store.set('qset', S);
-  $('#tTr').onchange = e => { S.tr = e.target.checked; box.classList.toggle('no-tr', !S.tr); save(); };
+  if ($('#tTr')) $('#tTr').onchange = e => { S.tr = e.target.checked; box.classList.toggle('no-tr', !S.tr); save(); };
   $('#tBn').onchange = e => { S.bn = e.target.checked; box.classList.toggle('no-bn', !S.bn); save(); };
   const setSize = d => { S.size = Math.min(56, Math.max(20, S.size + d)); box.style.setProperty('--qsize', S.size + 'px'); save(); };
   $('#szM').onclick = () => setSize(-3); $('#szP').onclick = () => setSize(3);
+  $('#sayAll').onclick = e => Speech.say(ayahs.map(a => a.bn).filter(Boolean).join('। '), 'bn-BD', e.currentTarget);
   box.addEventListener('click', e => {
+    const sb2 = e.target.closest('[data-say]');
+    if (sb2) { const a = ayahs.find(x => x.no === +sb2.dataset.say); if (a && a.bn) Speech.say(a.bn, 'bn-BD', sb2); return; }
     const b = e.target.closest('.mark'); if (!b) return;
     store.set('lastRead', { surah: n, ayah: +b.dataset.no, name: ar.englishName });
     $$('.ayah.marked', box).forEach(x => x.classList.remove('marked'));

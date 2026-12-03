@@ -33,12 +33,15 @@ async function renderQibla() {
         </div>
         <div class="c-hub"></div>
       </div>
+      <div class="q-live"><div><small>You face</small><b id="qHead">—</b></div><div><small>Qibla</small><b id="qTarget">—</b></div><div><small>Signal</small><b id="qSig">—</b></div></div>
       <p class="q-status" id="qStatus">Tap “Start compass”, then hold your phone flat and level.</p>
       <div class="btn-row">
         <button class="btn btn-green" id="qStart">${icon('compass', 18)} Start compass</button>
         <button class="btn btn-ghost" id="qLoc">${icon('pin', 18)} Use my location</button>
       </div>
       <p class="muted small" id="qLocTxt"></p>
+      <div class="q-fine"><span class="muted small">Fine-tune <small>(if it differs from a trusted compass)</small></span>
+        <button class="btn btn-ghost btn-sm" id="qOffM" type="button">−1°</button><b id="qOff">0°</b><button class="btn btn-ghost btn-sm" id="qOffP" type="button">+1°</button></div>
       <p class="muted small">For best accuracy keep the phone level, stay away from magnets and metal, and move it in a figure “8” to calibrate.</p>
     </div>`;
 
@@ -52,19 +55,37 @@ async function renderQibla() {
   }
   setLoc();
 
-  let heading = null, smooth = null, aligned = false, listening = false;
+  let heading = null, smooth = null, aligned = false, listening = false, offset = +(store.get('qOffset') || 0), samples = [], lastIosAcc = null;
+  const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  function showOffset() { $('#qOff').textContent = (offset > 0 ? '+' : '') + offset + '°'; }
+  showOffset();
+  $('#qOffM').onclick = () => { offset = Math.max(-45, offset - 1); store.set('qOffset', offset); showOffset(); };
+  $('#qOffP').onclick = () => { offset = Math.min(45, offset + 1); store.set('qOffset', offset); showOffset(); };
+  function signal() {
+    // spread of recent raw readings: a steady phone gives a small spread; a badly calibrated sensor jumps around
+    if (samples.length < 12) return { t: '…', c: '' };
+    const rec = samples.slice(-24); let sx = 0, sy = 0; rec.forEach(a => { sx += Math.cos(a * Math.PI / 180); sy += Math.sin(a * Math.PI / 180); });
+    const R = Math.hypot(sx, sy) / rec.length, sd = Math.sqrt(-2 * Math.log(Math.max(R, 1e-6))) * 180 / Math.PI;
+    let bad = sd > 14 || (lastIosAcc !== null && (lastIosAcc < 0 || lastIosAcc > 25));
+    return bad ? { t: 'Weak', c: 'bad' } : sd > 6 ? { t: 'Fair', c: 'mid' } : { t: 'Good', c: 'good' };
+  }
   const status = t => { $('#qStatus').textContent = t; };
   function update(h, ios) {
     h = (h + (screen.orientation && screen.orientation.angle ? screen.orientation.angle : 0) + 360) % 360;
     if (smooth === null) smooth = h;
     else { const d = ((h - smooth + 540) % 360) - 180; smooth = (smooth + d * 0.18 + 360) % 360; }
-    heading = smooth;
+    heading = (smooth + offset + 360) % 360;
+    samples.push(h); if (samples.length > 60) samples.shift();
+    const sg = signal(); const el = $('#qSig'); el.textContent = sg.t; el.className = sg.c;
+    $('#qHead').textContent = Math.round(heading) + '° ' + DIRS[Math.round(heading / 45) % 8];
+    $('#qTarget').textContent = Math.round(qa) + '° ' + DIRS[Math.round(qa / 45) % 8];
     $('#dial').style.transform = `rotate(${-heading}deg)`;
     const diff = ((qa - heading + 540) % 360) - 180;
     const ok = Math.abs(diff) < 4;
     $('#compass').classList.toggle('aligned', ok);
     if (ok && !aligned && navigator.vibrate) navigator.vibrate(40);
     aligned = ok;
+    if (sg.c === 'bad') { status('Compass signal is weak — move the phone in a figure “8”, away from metal and magnets.'); return; }
     status(ok ? '✓ You are facing the Qibla' : (diff > 0 ? `Turn right ${Math.round(diff)}°` : `Turn left ${Math.round(-diff)}°`));
   }
   // Tilt-compensated compass heading (works when the phone is not perfectly flat)
@@ -77,7 +98,7 @@ async function renderQibla() {
   }
   let gotAbs = false;
   function handler(e) {
-    if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) return update(e.webkitCompassHeading, true);
+    if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) { lastIosAcc = e.webkitCompassAccuracy != null ? e.webkitCompassAccuracy : null; return update(e.webkitCompassHeading, true); }
     if (e.alpha == null) return;
     if (e.type === 'deviceorientationabsolute' || e.absolute === true) { gotAbs = true; return update(headingFrom(e), false); }
     if (!gotAbs) update(headingFrom(e), false); // relative fallback (less exact)

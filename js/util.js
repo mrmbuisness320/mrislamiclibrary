@@ -26,6 +26,8 @@ const isAdmin = () => !!(SESSION && SESSION.user && SESSION.user.email &&
 
 /* ---------- Icons (24x24 stroke icons) ---------- */
 const ICONS = {
+  volume: '<path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M6.5 17A2.5 2.5 0 0 0 4 19.5V21h16"/>',
   home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
@@ -95,7 +97,7 @@ const notConnectedBlock = () => `
 /* cleanup functions run on every page change */
 const CLEANUP = [];
 const onLeave = fn => CLEANUP.push(fn);
-function runCleanup() { while (CLEANUP.length) { try { CLEANUP.pop()(); } catch { /* ignore */ } } }
+function runCleanup() { try { Speech.stop(); } catch { /* ignore */ } while (CLEANUP.length) { try { CLEANUP.pop()(); } catch { /* ignore */ } } }
 
 /* ---------- Location ---------- */
 const Loc = {
@@ -120,3 +122,45 @@ const Loc = {
     return this.get();
   }
 };
+
+
+/* ---------- Google Drive links ---------- */
+function driveId(url) {
+  const m = String(url || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([\w-]{15,})/i) || String(url || '').match(/[?&]id=([\w-]{20,})/);
+  return /drive\.google\.com/i.test(url || '') && m ? m[1] : null;
+}
+const drivePreview = id => `https://drive.google.com/file/d/${id}/preview`;
+const driveDownload = id => `https://drive.google.com/uc?export=download&id=${id}`;
+const driveThumb = id => `https://drive.google.com/thumbnail?id=${id}&sz=w480`;
+
+/* ---------- Read aloud (browser text-to-speech) ---------- */
+const Speech = (() => {
+  let on = false, timer = null;
+  const ok = () => 'speechSynthesis' in window;
+  const stop = () => { on = false; clearInterval(timer); if (ok()) speechSynthesis.cancel(); document.body.classList.remove('speaking'); $$('.say.on').forEach(b => b.classList.remove('on')); };
+  function voiceFor(lang) {
+    const vs = speechSynthesis.getVoices(), base = lang.split('-')[0];
+    return vs.find(v => v.lang === lang) || vs.find(v => v.lang.replace('_', '-').startsWith(base)) || null;
+  }
+  // split long text into sentence-sized chunks (browsers cut off long utterances)
+  const chunks = t => { const out = []; String(t).replace(/\s+/g, ' ').split(/(?<=[।.!?؟])\s+/).forEach(s => { while (s.length > 220) { let i = s.lastIndexOf(' ', 220); if (i < 50) i = 220; out.push(s.slice(0, i)); s = s.slice(i).trim(); } if (s) out.push(s); }); return out; };
+  function say(text, lang = 'bn-BD', btn, onEnd) {
+    if (!ok()) { toast('Your browser cannot read aloud.'); return; }
+    const was = btn && btn.classList.contains('on'); stop(); if (was) return;
+    const list = chunks(text); if (!list.length) return;
+    on = true; if (btn) btn.classList.add('on'); document.body.classList.add('speaking');
+    const v = voiceFor(lang);
+    if (!v && !sstore.get('noVoiceTip')) { sstore.set('noVoiceTip', '1'); toast('No ' + (lang.startsWith('bn') ? 'Bengali' : 'matching') + ' voice found. Install one in your phone/computer text-to-speech settings.', 5000); }
+    let i = 0;
+    const next = () => {
+      if (!on) return;
+      if (i >= list.length) { stop(); onEnd && onEnd(); return; }
+      const u = new SpeechSynthesisUtterance(list[i++]); u.lang = lang; if (v) u.voice = v; u.rate = 0.92;
+      u.onend = next; u.onerror = () => { if (on) next(); };
+      speechSynthesis.speak(u);
+    };
+    next();
+    timer = setInterval(() => { if (on && speechSynthesis.speaking && speechSynthesis.paused) speechSynthesis.resume(); }, 5000);
+  }
+  return { say, stop, ok };
+})();
