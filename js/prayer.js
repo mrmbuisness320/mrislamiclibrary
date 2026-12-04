@@ -32,8 +32,7 @@ const Prayer = (() => {
     return o;
   }
 
-  function compute(date, lat, lng, tz, o = opts()) {
-    if (tz === undefined) tz = -date.getTimezoneOffset() / 60;
+  function compute(date, lat, lng, _tz, o = opts()) {
     const jd = julian(date.getFullYear(), date.getMonth() + 1, date.getDate()) - lng / (15 * 24);
     const eqt = t => sun(jd + t).eqt, decl = t => sun(jd + t).decl;
     const mid = t => fixH(12 - eqt(t));
@@ -59,11 +58,24 @@ const Prayer = (() => {
         isha: at(o.ishaAngle, p('isha'), false)
       };
     }
-    const off = tz - lng / 15;
-    const base = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-    const D = h => Number.isNaN(h) ? null : new Date(base + Math.round((h + off) * 60) * 60000);
+    // absolute instants: independent of the phone's own time-zone setting
+    const base = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const D = h => Number.isNaN(h) ? null : new Date(base + Math.round((h - lng / 15) * 60) * 60000);
     return { fajr: D(T.fajr), sunrise: D(T.sunrise), dhuhr: D(T.dhuhr), asr: D(T.asr), maghrib: D(T.sunset), isha: D(T.isha) };
   }
+
+  // Time-zone of the place (Bangladesh is always Asia/Dhaka, UTC+6)
+  function tz(loc) {
+    if (loc && loc.lat > 20.3 && loc.lat < 26.8 && loc.lng > 87.9 && loc.lng < 92.8) return 'Asia/Dhaka';
+    return undefined; // device time-zone
+  }
+  // calendar day (as a local Date at 12:00) that it currently is at the place
+  function today(loc, now = new Date()) {
+    const z = tz(loc); if (!z) return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: z, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now).map(x => [x.type, x.value]));
+    return new Date(+p.year, +p.month - 1, +p.day, 12);
+  }
+  const fmt = (d, loc) => d ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz(loc) }) : '--:--';
 
   const LIST = [
     ['fajr', 'Fajr', 'الفجر'], ['sunrise', 'Sunrise', 'الشروق'], ['dhuhr', 'Dhuhr', 'الظهر'],
@@ -72,29 +84,29 @@ const Prayer = (() => {
   const PRAYERS = LIST.filter(x => x[0] !== 'sunrise');
 
   function next(now, loc) {
-    const today = compute(now, loc.lat, loc.lng);
+    const today = compute(Prayer.today(loc, now), loc.lat, loc.lng);
     for (const [k, name, ar] of PRAYERS) {
       if (today[k] && today[k] > now) return { key: k, name, ar, time: today[k] };
     }
-    const tm = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const d0 = Prayer.today(loc, now), tm = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1, 12);
     const t2 = compute(tm, loc.lat, loc.lng);
     return { key: 'fajr', name: 'Fajr', ar: 'الفجر', time: t2.fajr };
   }
   function current(now, loc) {
-    const t = compute(now, loc.lat, loc.lng);
+    const t = compute(Prayer.today(loc, now), loc.lat, loc.lng);
     let cur = null;
     for (const [k] of LIST) if (t[k] && t[k] <= now) cur = k;
     return cur;
   }
-  return { compute, next, current, opts, METHODS, LIST };
+  return { compute, next, current, opts, METHODS, LIST, tz, today, fmt };
 })();
 
 /* ---------- Prayer page ---------- */
 async function renderPrayer() {
   const v = $('#view');
   let loc = Loc.get();
-  let day = new Date(); day.setHours(12, 0, 0, 0);
-  const todayStr = () => new Date().toDateString();
+  let day = Prayer.today(loc);
+  const todayStr = () => Prayer.today(loc).toDateString();
 
   v.innerHTML = pageHead('Prayer Times', 'Calculated on your device for every day') + `
     <div class="card loc-card">
@@ -103,12 +115,23 @@ async function renderPrayer() {
       <p class="small err-text" id="locErr" hidden></p>
     </div>
     <div class="card next-card" id="nextCard"></div>
+    <div class="card rm-card" id="rmCard" hidden></div>
     <div class="date-nav">
       <button class="icon-btn" id="dPrev" aria-label="Previous day">${icon('left')}</button>
       <div class="date-label"><strong id="dLabel"></strong><span class="muted small" id="dHijri"></span></div>
       <button class="icon-btn" id="dNext" aria-label="Next day">${icon('right')}</button>
     </div>
     <div class="card" id="pList"></div>
+    <div class="card">
+      <label class="toggle"><input type="checkbox" id="adhanT"><i></i><span>Play Adhan at prayer time <small class="muted">(while the site is open)</small></span></label>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Monthly timetable</h3>
+      <div class="date-nav"><button class="icon-btn" id="mPrev" aria-label="Previous month">${icon('left')}</button>
+        <div class="date-label"><strong id="mLabel"></strong></div>
+        <button class="icon-btn" id="mNext" aria-label="Next month">${icon('right')}</button></div>
+      <div class="tt-wrap" id="ttBox"></div>
+    </div>
     <div class="card">
       <h3 class="card-title">Calculation settings</h3>
       <label class="field"><span>Method</span><select id="mSel"></select></label>
@@ -137,19 +160,48 @@ async function renderPrayer() {
     const isToday = day.toDateString() === todayStr();
     const cur = isToday ? Prayer.current(new Date(), loc) : null;
     const nx = isToday ? Prayer.next(new Date(), loc) : null;
-    $('#pList').innerHTML = Prayer.LIST.map(([k, name, ar]) => `
+    const fri = day.getDay() === 5;
+    $('#pList').innerHTML = Prayer.LIST.map(([k, name0, ar]) => { const name = (k === 'dhuhr' && fri) ? "Jumu'ah" : name0; return `
       <div class="p-row ${nx && nx.key === k ? 'is-next' : ''} ${cur === k ? 'is-cur' : ''}">
         <span class="p-name">${esc(name)}<small class="ar">${ar}</small></span>
-        <span class="p-time">${fmtTime(t[k])}</span>
-      </div>`).join('');
+        <span class="p-time">${Prayer.fmt(t[k], loc)}</span>
+      </div>`; }).join('');
+    drawRamadan(t); drawTable();
     tick();
   }
+  let mon = new Date(day.getFullYear(), day.getMonth(), 1);
+  function drawTable() {
+    const rm = Alerts.ramadanActive(loc);
+    $('#mLabel').textContent = mon.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const n = new Date(mon.getFullYear(), mon.getMonth() + 1, 0).getDate(), td = Prayer.today(loc);
+    let rows = '';
+    for (let i = 1; i <= n; i++) {
+      const d = new Date(mon.getFullYear(), mon.getMonth(), i, 12), t = Prayer.compute(d, loc.lat, loc.lng), f = Prayer.fmt;
+      rows += `<tr class="${d.toDateString() === td.toDateString() ? 'today' : ''} ${d.getDay() === 5 ? 'fri' : ''}"><td>${i}${d.getDay() === 5 ? ' Fri' : ''}</td>` +
+        (rm ? `<td>${f(t.fajr, loc)}</td>` : '') + `<td>${f(t.fajr, loc)}</td><td>${f(t.sunrise, loc)}</td><td>${f(t.dhuhr, loc)}</td><td>${f(t.asr, loc)}</td><td>${f(t.maghrib, loc)}</td><td>${f(t.isha, loc)}</td></tr>`;
+    }
+    $('#ttBox').innerHTML = `<table class="tt"><thead><tr><th>Day</th>${rm ? '<th>Sehri ends</th>' : ''}<th>Fajr</th><th>Sunrise</th><th>Dhuhr / Jumu'ah</th><th>Asr</th><th>Maghrib${rm ? ' (Iftar)' : ''}</th><th>Isha</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+  function drawRamadan(t) {
+    const b = $('#rmCard');
+    if (!Alerts.ramadanActive(loc)) { b.hidden = true; return; }
+    b.hidden = false;
+    const al = Alerts.sehriAlarm(t);
+    b.innerHTML = `<h3 class="card-title" style="color:#fdf3cc">Ramadan Mubarak</h3>
+      <div class="p-row"><span class="p-name">Sehri alarm</span><span class="p-time">${Prayer.fmt(al, loc)}</span></div>
+      <div class="p-row"><span class="p-name">Sehri ends</span><span class="p-time">${Prayer.fmt(t.fajr, loc)}</span></div>
+      <div class="p-row"><span class="p-name">Iftar</span><span class="p-time">${Prayer.fmt(t.maghrib, loc)}</span></div>`;
+  }
+  const at = $('#adhanT'); at.checked = Alerts.adhanOn();
+  at.onchange = () => { Alerts.setAdhan(at.checked); toast(at.checked ? 'Adhan is on — it plays while the site is open' : 'Adhan is off'); };
+  $('#mPrev').onclick = () => { mon = new Date(mon.getFullYear(), mon.getMonth() - 1, 1); drawTable(); };
+  $('#mNext').onclick = () => { mon = new Date(mon.getFullYear(), mon.getMonth() + 1, 1); drawTable(); };
   function tick() {
     const now = new Date();
     const nx = Prayer.next(now, loc);
     $('#nextCard').innerHTML = `<span class="eyebrow">Next prayer</span>
       <div class="next-name">${esc(nx.name)} <span class="ar">${nx.ar}</span></div>
-      <div class="next-time">${fmtTime(nx.time)}</div>
+      <div class="next-time">${Prayer.fmt(nx.time, loc)}</div>
       <div class="next-count">in ${fmtCountdown(nx.time - now)}</div>`;
   }
   $('#dPrev').onclick = () => { day = new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, 12); draw(); };

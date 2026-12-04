@@ -101,12 +101,12 @@ function runCleanup() { try { Speech.stop(); } catch { /* ignore */ } while (CLE
 
 /* ---------- Location ---------- */
 const Loc = {
-  get() { return store.get('loc') || { ...CONFIG.DEFAULT_LOCATION, source: 'default' }; },
+  get() { return store.get('loc') || { name: 'Badarganj, Rangpur', lat: 25.6747, lng: 89.0536, source: 'default' }; },
   request() {
     return new Promise((res, rej) => {
       if (!navigator.geolocation) return rej(new Error('This browser does not support location.'));
       navigator.geolocation.getCurrentPosition(p => {
-        const loc = { name: 'Your location', lat: +p.coords.latitude.toFixed(4), lng: +p.coords.longitude.toFixed(4), source: 'gps' };
+        const loc = { name: (+p.coords.latitude > 20.3 && +p.coords.latitude < 26.8 && +p.coords.longitude > 87.9 && +p.coords.longitude < 92.8) ? 'Your location (Bangladesh)' : 'Your location', lat: +p.coords.latitude.toFixed(4), lng: +p.coords.longitude.toFixed(4), source: 'gps' };
         store.set('loc', loc); res(loc);
       }, e => rej(new Error(e.code === 1 ? 'Location permission was denied.' : 'Could not get your location.')),
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 600000 });

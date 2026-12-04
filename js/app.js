@@ -189,7 +189,7 @@ async function renderHome() {
     $('#hDate').textContent = n.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     $('#hHijri').textContent = hijri;
     const nx = Prayer.next(n, loc);
-    $('#hNext').innerHTML = `<span>Next: <b>${esc(nx.name)}</b> <span class="ar">${nx.ar}</span></span><span>${fmtTime(nx.time)} · in ${fmtCountdown(nx.time - n)}</span>`;
+    $('#hNext').innerHTML = `<span>Next: <b>${esc(nx.name)}</b> <span class="ar">${nx.ar}</span></span><span>${Prayer.fmt(nx.time, loc)} · in ${fmtCountdown(nx.time - n)}</span>`;
   };
   const dn = () => { const b = $('#heroBox'); if (b && !b.classList.contains('photo')) b.classList.toggle('night', Scene.helpers.state(Scene.helpers.nowFn()).k < 0.5); };
   tick(); dn(); const iv = setInterval(() => { tick(); dn(); }, 1000); onLeave(() => clearInterval(iv));
@@ -220,7 +220,7 @@ function registerSW() {
   }
 }
 async function init() {
-  registerSW();
+  registerSW(); Alerts.start();
   bindLogin(); bindAccount();
   $$('.nav-b').forEach(b => b.onclick = () => { location.hash = '#/' + b.dataset.go; });
   window.addEventListener('hashchange', route);

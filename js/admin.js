@@ -131,6 +131,16 @@ async function renderAdmin() {
       <p class="muted small">Calculated from the files you uploaded here. Change the limit in <code>js/config.js</code> if you upgrade your Supabase plan. Books added only by link use no storage.</p>
     </div>
 
+    <div class="card" id="rmAdmin">
+      <h3 class="card-title">Ramadan mode</h3>
+      <label class="toggle"><input type="checkbox" id="rmOn"><i></i><span>Ramadan mode on (Sehri alarm + Sehri/Iftar times for everyone)</span></label>
+      <div class="row2"><label class="field"><span>First day (optional)</span><input type="date" id="rmStart"></label>
+        <label class="field"><span>Last day (optional)</span><input type="date" id="rmEnd"></label></div>
+      <label class="field"><span>Sehri alarm: minutes before Fajr</span><input type="number" id="rmMin" min="5" max="120"></label>
+      <button class="btn btn-gold" id="rmSave">Save Ramadan settings</button>
+      <p class="muted small">Needs <code>supabase_update_v4.sql</code> run once. With dates set, the alarm runs automatically only from the first to the last day.</p>
+    </div>
+
     <div class="card">
       <h3 class="card-title">${icon('user', 18)} Recent sign-ups</h3>
       ${users === null ? '<p class="muted small">Run <code>supabase_update_v2.sql</code> in Supabase to see registered users here.</p>'
@@ -216,6 +226,14 @@ async function renderAdmin() {
     </form></dialog>`;
 
   $('#aOut2').onclick = doSignOut;
+  (async () => {
+    await Alerts.loadSettings(); const r = Alerts.ramadan;
+    $('#rmOn').checked = !!r.on; $('#rmStart').value = r.start || ''; $('#rmEnd').value = r.end || ''; $('#rmMin').value = r.alarmMin || 40;
+    $('#rmSave').onclick = async () => {
+      try { await Alerts.saveSettings({ on: $('#rmOn').checked, start: $('#rmStart').value, end: $('#rmEnd').value, alarmMin: +$('#rmMin').value || 40 }); toast('Ramadan settings saved ✓'); }
+      catch (e) { toast('Could not save — run supabase_update_v4.sql first. ' + friendlyErr(e), 6000); }
+    };
+  })();
   $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
   $('#alGo').onclick = adminCreateAlbum;
   $('#secGo').onclick = adminCreateSections;
