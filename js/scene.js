@@ -109,6 +109,16 @@ const Scene = (() => {
   }
 
   function create(host, variant) {
+    if (typeof Photo !== 'undefined') {
+      const ph = Photo.create(host, variant, () => createFallback(host, variant));
+      ALL.push(ph); const d = ph.destroy;
+      ph.destroy = () => { d(); const i = ALL.indexOf(ph); if (i >= 0) ALL.splice(i, 1); };
+      return ph;
+    }
+    return createFallback(host, variant);
+  }
+
+  function createFallback(host, variant) {
     try {
       if (typeof Scene3D !== "undefined" && Scene3D.supported()) {
         const s3 = Scene3D.create(host, variant);

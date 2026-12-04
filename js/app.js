@@ -177,9 +177,7 @@ async function renderHome() {
       <p class="verse" dir="auto"><span class="ar" dir="rtl">وَقُل رَّبِّ زِدْنِي عِلْمًا</span><small>“And say: My Lord, increase me in knowledge.” — Surah Ta-Ha 20:114</small></p>
     </div></section>`;
 
-  const hasPhoto = await new Promise(r => { const i = new Image(); i.onload = () => r(true); i.onerror = () => r(false); i.src = 'images/hero.jpg'; });
-  if (hasPhoto && $('#heroBox')) { $('#heroBox').classList.add('photo'); $('#heroScene').innerHTML = heroPhotoHtml(); }
-  else { const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy()); }
+  const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy());
   const hi = $('#homeInstall'); if (hi) hi.onclick = installApp;
   let hijri = '';
   try { hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()); } catch { /* ignore */ }
@@ -193,15 +191,7 @@ async function renderHome() {
     const nx = Prayer.next(n, loc);
     $('#hNext').innerHTML = `<span>Next: <b>${esc(nx.name)}</b> <span class="ar">${nx.ar}</span></span><span>${fmtTime(nx.time)} · in ${fmtCountdown(nx.time - n)}</span>`;
   };
-  const dn = () => {
-    const b = $('#heroBox'); if (!b) return; const st = Scene.helpers.state(Scene.helpers.nowFn());
-    const k = st.k, cl = (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x));
-    b.classList.toggle('night', k < 0.5);
-    b.style.setProperty('--ni', cl(1 - k).toFixed(3));                 // how dark the night is
-    b.style.setProperty('--tw', cl(1 - Math.abs(k - 1)).toFixed(3));   // sunrise / sunset glow
-    b.style.setProperty('--lt', cl(3 * (1 - k)).toFixed(3));           // mosque lights
-    placeSkyBodies(b, st);
-  };
+  const dn = () => { const b = $('#heroBox'); if (b && !b.classList.contains('photo')) b.classList.toggle('night', Scene.helpers.state(Scene.helpers.nowFn()).k < 0.5); };
   tick(); dn(); const iv = setInterval(() => { tick(); dn(); }, 1000); onLeave(() => clearInterval(iv));
   Loc.auto().then(l => { loc = l; Scene.refresh(); dn(); });
 
@@ -252,49 +242,5 @@ async function init() {
 }
 init();
 
-
-/* ---------- photo hero: your picture stays exactly as it is; motion + light are layered on top ---------- */
-const HERO_LIGHTS = [ // [x%, y%, kind, scale] — centre of each light, as % of the picture
-  [20.0, 19.4, 'red'], [64.6, 30.4, 'red'],                                         // minaret tops (red beacons)
-  [20.1, 46.2, 'tow'], [20.0, 33, 'tow'], [64.7, 52, 'tow'], [64.7, 40, 'tow'],      // minaret slit windows
-  [27.2, 73.2, 'arch'], [31.5, 74.2, 'arch'], [35.9, 75.4, 'arch'], [45.2, 75.4, 'arch', 1.45],
-  [53.8, 74.6, 'arch'], [57.3, 75.6, 'arch'], [60.7, 76, 'arch'], [65.8, 74.6, 'arch'],
-  [36.4, 59, 'dome'], [38.1, 59.3, 'dome'], [39.8, 59.4, 'dome'], [41.5, 59.5, 'dome'], [43.2, 59.6, 'dome'], [44.9, 59.6, 'dome'],
-  [47.3, 59.6, 'dome'], [49, 59.4, 'dome'], [50.7, 59.3, 'dome'], [52.4, 59, 'dome'], [66.4, 59.6, 'dome'],
-  [21.8, 80.4, 'lamp'], [50.1, 83.1, 'lamp'], [61.6, 83.5, 'lamp'], [69.1, 83.5, 'lamp'], [80.9, 82.1, 'lamp'], [97.2, 82.5, 'lamp']
-];
-function heroPhotoHtml() {
-  const layer = c => `<div class="ph-layer ${c}"></div>`;
-  const glows = '<i class="wash"></i><i class="wash w2"></i>' + HERO_LIGHTS.map(([x, y, k, sc], i) => `<i class="glow ${k}" style="left:${x}%;top:${y}%;--sc:${sc || 1};--d:${((i * 0.73) % 4).toFixed(2)}s"></i>`).join('');
-  let stars = ''; let n = 0, seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  while (n < 90) {
-    const x = rnd() * 100, y = rnd() * 52;
-    if ((x < 28 && y > 6) || (x > 14 && x < 26 && y < 70) || (x > 58 && x < 70 && y > 20) || (x > 30 && x < 54 && y > 34) || (x > 70 && y > 44)) continue;
-    stars += `<b style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%;--s:${(1 + rnd() * 2).toFixed(1)}px;--d:${(rnd() * 4).toFixed(1)}s;--t:${(2 + rnd() * 3).toFixed(1)}s"></b>`; n++;
-  }
-  return `<div class="ph-sky"></div><div class="ph-stage">
-    <div class="ph-art"><div class="ph-layer base"></div>
-    ${layer('leaf1')}${layer('leaf2')}${layer('leaf3')}${layer('leaf4')}${layer('cloud1')}${layer('cloud2')}${layer('cloud3')}</div>
-    <div class="ph-warm"></div><div class="ph-dawn"></div><div class="ph-tint"></div>
-    <div class="ph-lights">${glows}</div>
-    <div class="ph-stars">${stars}</div>
-    <div class="ph-sun" id="phSun"></div><div class="ph-moon" id="phMoon"></div>
-  </div>`;
-}
-function placeSkyBodies(box, st) {
-  const sun = $('#phSun'), moon = $('#phMoon'); if (!sun || !moon) return;
-  const tw = parseFloat(box.style.getPropertyValue('--tw')) || 0;
-  const sT = st.sunT, mT = st.moonT;
-  // sun: rises on the right (east side of the picture), climbs, sets on the left; low + big + red near the horizon
-  if (sT !== null && sT >= 0 && sT <= 1) {
-    const t = sT; sun.style.left = (76 - 50 * t) + '%'; sun.style.top = (50 - 43 * Math.sin(Math.PI * t)) + '%';
-    sun.style.opacity = Math.min(1, t * 25, (1 - t) * 25);
-  } else sun.style.opacity = 0;
-  sun.classList.toggle('low', tw > 0.25);
-  if (mT !== null && mT >= 0 && mT <= 1 && st.k < 1.5) {
-    moon.style.left = (30 + 36 * mT) + '%'; moon.style.top = (22 - 15 * Math.sin(Math.PI * mT)) + '%';
-    moon.style.opacity = Math.min(1, mT * 12, (1 - mT) * 12) * (1 - Math.min(1, Math.max(0, st.k - 1) * 2));
-  } else moon.style.opacity = 0;
-}
 
 function renderLibraryRoute(sub, id) { return sub === "album" && id ? renderAlbum(id) : renderLibrary(); }
