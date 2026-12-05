@@ -158,6 +158,17 @@ async function renderAdmin() {
     </div>
 
     <div class="card">
+      <h3 class="card-title">${icon('books', 18)} Album from a Google Drive folder</h3>
+      <p class="muted small">Put all volumes (PDF) of a book in one Drive folder, set the folder to “Anyone with the link – Viewer”, paste the link here. Every PDF becomes a volume in a new album, with its first page as the cover. People read it inside the site.</p>
+      <label class="field"><span>Drive folder link</span><input id="dfUrl" placeholder="https://drive.google.com/drive/folders/…"></label>
+      <div class="two"><label class="field"><span>Album name (optional)</span><input id="dfTitle" placeholder="uses the folder name"></label>
+        <label class="field"><span>Category</span><input id="dfCat" placeholder="e.g. Hadith"></label></div>
+      <label class="field"><span>Author (optional)</span><input id="dfAuthor"></label>
+      <button class="btn btn-gold btn-block" id="dfGo" type="button">${icon('plus', 18)} Import folder</button>
+      <p class="small muted" id="dfStatus"></p>
+    </div>
+
+    <div class="card">
       <h3 class="card-title">${icon('book', 18)} Split one PDF into sections</h3>
       <p class="muted small">Make separate entries (e.g. one per prophet) from a single PDF — no extra storage used. Each line: <b>Name | first page | last page</b>.</p>
       <label class="field"><span>Book (PDF)</span><select id="secParent">${books.filter(b => b.file_type === 'pdf' && !b.page_from).map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}</select></label>
@@ -236,6 +247,7 @@ async function renderAdmin() {
   })();
   $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
   $('#alGo').onclick = adminCreateAlbum;
+  $('#dfGo').onclick = adminImportFolder;
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -283,6 +295,49 @@ async function adminCreateAlbum() {
   const { error } = await sb.from('albums').insert({ title: t, description: $('#alDesc').value.trim(), sort: albums.length });
   if (error) { toast('Could not create: ' + friendlyErr(error), 5000); return; }
   toast('Album created ✓'); renderAdmin();
+}
+
+const driveKey = () => (typeof DRIVE_API_KEY !== 'undefined' && DRIVE_API_KEY) || CONFIG.DRIVE_API_KEY || '';
+const driveFileUrl = id => `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true&key=${driveKey()}`;
+async function driveApi(path, params) {
+  const q = new URLSearchParams({ ...params, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', key: driveKey() });
+  const r = await fetch(`https://www.googleapis.com/drive/v3/${path}?${q}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Google Drive said HTTP ' + r.status));
+  return j;
+}
+const natKey = n => { const m = String(n).match(/\d+/g); return m ? +m[m.length - 1] : 1e9; };
+
+async function adminImportFolder() {
+  const st = $('#dfStatus'), go = $('#dfGo'); const say = t => { st.textContent = t; st.classList.remove('err-text'); };
+  const m = $('#dfUrl').value.match(/folders\/([\w-]{10,})/) || $('#dfUrl').value.match(/[?&]id=([\w-]{10,})/);
+  if (!m) { st.textContent = 'Paste the folder link (it contains /folders/…).'; return; }
+  go.disabled = true;
+  try {
+    say('Reading the folder…');
+    const folder = await driveApi('files/' + m[1], { fields: 'name' });
+    const list = await driveApi('files', { q: `'${m[1]}' in parents and trashed=false and mimeType='application/pdf'`, fields: 'files(id,name)', pageSize: '200' });
+    const files = (list.files || []).sort((a, b) => natKey(a.name) - natKey(b.name) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!files.length) throw new Error('No PDF files found in that folder. Check it is shared as “Anyone with the link”.');
+    const title = $('#dfTitle').value.trim() || folder.name;
+    const { data: al, error: ae } = await sb.from('albums').insert({ title, description: files.length + ' volumes', sort: 99 }).select().single();
+    if (ae) throw ae;
+    let n = 0;
+    for (const [i, f] of files.entries()) {
+      const name = f.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+      const url = driveFileUrl(f.id);
+      say(`Volume ${i + 1} of ${files.length}: making the cover…`);
+      let cover = null;
+      try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+      if (!cover) cover = await generateCover(name, $('#dfAuthor').value.trim());
+      const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
+      const { error } = await sb.from('books').insert({ title: name, author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim() || 'General',
+        file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: al.id, volume: i + 1 });
+      if (error) throw error; n++;
+    }
+    toast(n + ' volumes imported ✓'); BOOKS = null; renderAdmin();
+  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+  go.disabled = false;
 }
 
 async function adminCreateSections() {
