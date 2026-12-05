@@ -212,8 +212,12 @@ async function renderAdmin() {
     </div>
 
     <div class="card">
-      <h3 class="card-title">${icon('books', 18)} Manage books</h3>
+      <h3 class="card-title">${icon('books', 18)} Manage books <small class="muted">(${books.length})</small></h3>
+      ${books.length ? `<div class="bulk"><label class="toggle"><input type="checkbox" id="bkAll"><i></i><span>Select all</span></label>
+        <select id="bkAlbum"><option value="">Select by album…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
+        <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button></div>` : ''}
       ${books.length ? books.map(b => `<div class="mrow" data-id="${esc(b.id)}">
+        <label class="m-chk"><input type="checkbox" class="bk-sel" value="${esc(b.id)}" aria-label="Select"></label>
         <div class="m-cover"><div class="cover">${coverHtml(b)}</div></div>
         <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')}</small>
           <small>${esc((b.file_type || '').toUpperCase())}${b.page_from ? ' · pages ' + b.page_from + '–' + b.page_to : ''}${b.album_id && albums.find(a => a.id === b.album_id) ? ' · ' + esc(albums.find(a => a.id === b.album_id).title) : ''} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views</small></div>
@@ -256,6 +260,14 @@ async function renderAdmin() {
     else if (confirm(`Delete the album “${a.title}”?\n\nThe books inside are kept — they just leave the album.`)) { const { error } = await sb.from('albums').delete().eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else { toast('Album deleted'); renderAdmin(); } }
   });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
+  const sels = () => $$('.bk-sel'), chosen = () => sels().filter(c => c.checked);
+  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; } };
+  if ($('#bkAll')) {
+    $('#bkAll').onchange = e => { sels().forEach(c => { c.checked = e.target.checked; }); upd(); };
+    $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
+    $('#bkDel').onclick = () => adminDeleteMany(chosen().map(c => c.value));
+  }
+  $('#view').addEventListener('change', e => { if (e.target.classList.contains('bk-sel')) upd(); });
   $('#view').onclick = async e => {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
     const row = btn.closest('.mrow'); const book = books.find(b => String(b.id) === row.dataset.id);
@@ -481,6 +493,20 @@ function openEdit(book) {
     b.disabled = false;
   };
   dlg.showModal();
+}
+
+async function adminDeleteMany(ids) {
+  if (!ids.length) return;
+  if (!confirm(`Delete ${ids.length} selected books?\n\nThey are removed from this website (and their uploaded files/covers from your storage). Files in Google Drive are NOT touched.`)) return;
+  try {
+    const { data, error: ge } = await sb.from('books').select('id,file_path,cover_path').in('id', ids);
+    if (ge) throw ge;
+    const paths = (data || []).flatMap(b => [b.file_path, b.cover_path]).filter(Boolean);
+    for (let i = 0; i < paths.length; i += 50) { try { await bucket().remove(paths.slice(i, i + 50)); } catch { /* keep going */ } }
+    const { error } = await sb.from('books').delete().in('id', ids);
+    if (error) throw error;
+    toast(ids.length + ' books deleted ✓'); BOOKS = null; renderAdmin();
+  } catch (e) { toast('Could not delete: ' + friendlyErr(e), 5000); }
 }
 
 async function adminDelete(book) {
