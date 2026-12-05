@@ -85,7 +85,17 @@ async function renderAlbum(id) {
   catch (e) { v.innerHTML = errorBlock('Could not open album', friendlyErr(e)); return; }
   const a = albums.find(x => String(x.id) === String(id));
   if (!a) { v.innerHTML = errorBlock('Album not found', 'It may have been removed.') + `<p class="center"><a class="btn btn-green" href="#/library">Back to library</a></p>`; return; }
-  const list = books.filter(b => b.album_id === a.id).sort(sortInAlbum);
+  let list = books.filter(b => b.album_id === a.id).sort(sortInAlbum);
+  // Albums made from a Drive folder follow the folder live: deleted files disappear at once
+  if (a.drive_folder && window.driveSync && typeof DRIVE_API_KEY !== 'undefined') {
+    try {
+      const files = await Promise.race([driveSync.driveList(a.drive_folder), new Promise((_, rj) => setTimeout(() => rj(new Error('t')), 8000))]);
+      const ids = new Set(files.map(f => f.id)), fid = u => (String(u || '').match(/drive\/v3\/files\/([\w-]+)/) || [])[1];
+      const gone = list.some(b => fid(b.file_url) && !ids.has(fid(b.file_url))), fresh = files.some(f => !list.some(b => fid(b.file_url) === f.id));
+      list = list.filter(b => !fid(b.file_url) || ids.has(fid(b.file_url)));
+      if (isAdmin() && (gone || fresh)) { await driveSync.syncDriveAlbum(a, files, { category: (list[0] || {}).category }); BOOKS = null; return renderAlbum(id); }
+    } catch { /* offline or key problem: show what is saved */ }
+  }
   v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div></div>
     ${a.description ? `<p class="muted center pad">${esc(a.description)}</p>` : ''}
