@@ -340,7 +340,7 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 .cat-go { width: 100%; padding: 8px 6px; border-radius: 30px; font-size: .8rem; font-weight: 600; color: var(--gold3); background: linear-gradient(180deg, #0f6a47, #064a32); border: 2px solid var(--gold); }
 
 .green-band { margin-top: -50px; padding: 76px 12px 20px; background: linear-gradient(180deg, var(--g9), #08492f); border-top: 5px solid var(--gold); position: relative; z-index: 1; }
-.band-in { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; color: #fff; }
+.band-in { max-width: 760px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; color: #fff; } .band-in > * { min-width: 0; } #view { min-width: 0; overflow-x: clip; }
 .clock-card { text-align: center; padding: 16px; border: 1.5px solid rgba(230, 198, 90, .6); border-radius: 18px; background: rgba(255, 255, 255, .06); }
 .green-band .verse, .green-band .verse small, .green-band .sec-head h3 { color: var(--gold3); }
 .green-band .sec-head a { color: var(--gold2); }
@@ -416,3 +416,6 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 .bulk select { flex: 1; min-width: 150px; padding: 8px; border-radius: 10px; border: 1px solid #cfd8c8; background: #fff; }
 .danger-btn { background: #b3261e; color: #fff; border: 0; } .danger-btn:disabled { opacity: .45; }
 .m-chk { display: grid; place-items: center; padding: 0 6px; } .m-chk input { width: 20px; height: 20px; accent-color: #0b6b43; }
+.green-band .install-bar, .green-band .install-bar strong { color: var(--g9); } .green-band .install-bar svg { color: var(--g9); }
+/* very large screens: keep the picture whole instead of zooming into it */
+@media (min-width: 1700px) { .hero-full { max-width: 1700px; margin-inline: auto; height: 720px; } body { background-color: var(--g9, #0b3d2a); } .green-band, .cat-wrap { background-color: transparent; } }
