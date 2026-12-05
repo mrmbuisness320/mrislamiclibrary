@@ -180,7 +180,8 @@ async function renderHome() {
   const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy());
   const hi = $('#homeInstall'); if (hi) hi.onclick = installApp;
   let hijri = '';
-  try { hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()); } catch { /* ignore */ }
+  try { hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' })
+    .formatToParts(new Date()).filter(x => x.type !== 'era' && !(x.type === 'literal' && /^\s*$/.test(x.value) && false)).map(x => x.value).join('').replace(/\s+(AH|BC|AD)\b/g, '').trim() + ' AH'; } catch { /* ignore */ }
   const tick = () => {
     const n = new Date();
     const h = n.getHours() % 12 || 12, p = x => String(x).padStart(2, '0');

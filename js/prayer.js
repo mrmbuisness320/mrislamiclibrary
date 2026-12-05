@@ -149,7 +149,7 @@ async function renderPrayer() {
   aSel.onchange = () => { store.set('prayerOpts', { ...Prayer.opts(), asrFactor: +aSel.value }); draw(); };
 
   function hijri(d) {
-    try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).format(d); } catch { return ''; }
+    try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(d).filter(x => x.type !== 'era').map(x => x.value).join('').replace(/\s+(AH|BC|AD)\b/g, '').trim() + ' AH'; } catch { return ''; }
   }
   function draw() {
     $('#locName').textContent = loc.name;
