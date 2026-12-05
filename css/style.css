@@ -412,3 +412,7 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 .tt-wrap { overflow-x: auto; } .tt { width: 100%; border-collapse: collapse; font-size: .8rem; white-space: nowrap; } .tt th, .tt td { padding: 7px 8px; text-align: center; border-bottom: 1px solid #e6eadf; }
 .tt th { color: var(--g8); font-weight: 600; position: sticky; top: 0; background: #fff; } .tt tr.today td { background: #fff4cf; font-weight: 600; } .tt tr.fri td { color: #0b6b43; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0 12px; padding: 10px; background: #f3f6ef; border-radius: 12px; }
+.bulk select { flex: 1; min-width: 150px; padding: 8px; border-radius: 10px; border: 1px solid #cfd8c8; background: #fff; }
+.danger-btn { background: #b3261e; color: #fff; border: 0; } .danger-btn:disabled { opacity: .45; }
+.m-chk { display: grid; place-items: center; padding: 0 6px; } .m-chk input { width: 20px; height: 20px; accent-color: #0b6b43; }
