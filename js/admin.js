@@ -77,12 +77,23 @@ async function pdfCover(source) {
   if (!window.pdfjsLib) throw new Error('pdf.js missing');
   pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
   const pdf = await pdfjsLib.getDocument(source).promise;
-  const pg = await pdf.getPage(1), base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 600 / base.width });
+  const pg = await pdf.getPage(1), base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 520 / base.width });
   const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
   const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   await pg.render({ canvasContext: ctx, viewport: vp }).promise;
   try { pdf.destroy(); } catch { /* ignore */ }
-  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+}
+
+/* shrink a picture: keeps the look, cuts the megabytes */
+async function shrinkImage(file, maxW = 560, q = 0.8) {
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, maxW / bmp.width);
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    return b && b.size < file.size ? b : file;
+  } catch { return file; }
 }
 
 /* ---------- panel ---------- */
@@ -137,6 +148,23 @@ async function renderAdmin() {
       <button class="btn btn-gold btn-block" id="dvFix" type="button">Convert Drive books now</button><p class="small muted" id="dvStatus"></p>
     </div>
 
+    <div class="card" id="siteAdmin">
+      <h3 class="card-title">Site info, contact &amp; terms</h3>
+      <p class="muted small">Shown on the Developer, Contact, Support and Terms pages. Empty fields are hidden.</p>
+      <label class="field"><span>Developer line</span><input id="sdName" placeholder="Developed by MRM App Development"></label>
+      <div class="two"><label class="field"><span>Developer e-mail</span><input id="sdEmail" type="email"></label><label class="field"><span>Developer phone</span><input id="sdPhone"></label></div>
+      <label class="field"><span>Developer Facebook page link</span><input id="sdFb" placeholder="https://facebook.com/…"></label>
+      <div class="two"><label class="field"><span>Website Telegram link</span><input id="scTg" placeholder="https://t.me/… or @name"></label><label class="field"><span>Website contact e-mail</span><input id="scMail" type="email"></label></div>
+      <label class="field"><span>Website Facebook link (optional)</span><input id="scFb"></label>
+      <label class="field"><span>Terms &amp; Conditions text <small class="muted">(empty = built-in text)</small></span><textarea id="stTerms" rows="6"></textarea></label>
+      <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
+    </div>
+
+    <div class="card" id="inbox">
+      <h3 class="card-title">Requests &amp; support messages</h3>
+      <div id="inboxList"><p class="muted small">Loading…</p></div>
+    </div>
+
     <div class="card" id="rmAdmin">
       <h3 class="card-title">Ramadan mode</h3>
       <label class="toggle"><input type="checkbox" id="rmOn"><i></i><span>Ramadan mode on (Sehri alarm + Sehri/Iftar times for everyone)</span></label>
@@ -165,11 +193,11 @@ async function renderAdmin() {
 
     <div class="card">
       <h3 class="card-title">${icon('books', 18)} Album from a Google Drive folder</h3>
-      <p class="muted small">Put all volumes (PDF) of a book in one Drive folder, set the folder to “Anyone with the link – Viewer”, paste the link here. Every PDF becomes a volume in a new album, with its first page as the cover. People read it inside the site.</p>
+      <p class="muted small">Put all volumes (PDF) of a book in one Drive folder, set the folder to “Anyone with the link – Viewer”, paste the link here. Files with the same name (Part 1, Part 2 …) become one album; different names become separate books. Website names and “copy” are cut from the names; the cover is the first page. People read it inside the site.</p>
       <label class="field"><span>Drive folder link</span><input id="dfUrl" placeholder="https://drive.google.com/drive/folders/…"></label>
-      <div class="two"><label class="field"><span>Album name (optional)</span><input id="dfTitle" placeholder="uses the folder name"></label>
-        <label class="field"><span>Category</span><input id="dfCat" placeholder="e.g. Hadith"></label></div>
-      <label class="field"><span>Author (optional)</span><input id="dfAuthor"></label>
+      <div class="two"><label class="field"><span>Category</span><input id="dfCat" placeholder="e.g. Hadith"></label>
+        <label class="field"><span>Author (optional)</span><input id="dfAuthor"></label></div>
+      <label class="field"><span>Words to cut from file names <small class="muted">(website names, watermarks — comma separated)</small></span><textarea id="dfWords" rows="2" placeholder="e.g. boimate.com, mysite, scanned by xyz"></textarea></label>
       <button class="btn btn-gold btn-block" id="dfGo" type="button">${icon('plus', 18)} Import folder</button>
       <p class="small muted" id="dfStatus"></p>
     </div>
@@ -259,6 +287,8 @@ async function renderAdmin() {
   $('#alGo').onclick = adminCreateAlbum;
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
+  $('#dfWords').value = store.get('nameWords') || '';
+  adminSiteInfo(); adminInbox();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -337,35 +367,68 @@ async function driveList(folderId) {
   } while (tok);
   return out.sort((a, b) => natKey(a.name) - natKey(b.name) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
-/* Make the album match the Drive folder exactly: add new PDFs, remove deleted ones, keep order. */
-async function syncDriveAlbum(album, files, opt = {}, say = () => {}) {
-  const { data: have, error: he } = await sb.from('books').select('*').eq('album_id', album.id);
-  if (he) throw he;
-  const live = new Set(files.map(f => f.id)), known = new Map();
-  let removed = 0, added = 0;
-  for (const b of have || []) {
-    const fid = fileIdOf(b.file_url);
-    if (fid && !live.has(fid)) {
-      say('Removing a book that is no longer in Drive…');
+/* Folder → smart import: same base name (Part 1, Part 2 …) = one album, different names = separate books */
+async function importFolderSmart(fid, opt, say) {
+  const extra = opt.words || [];
+  const files = await driveList(fid);
+  if (!files.length) throw new Error('No PDF files found in that folder. Check it is shared as “Anyone with the link”.');
+  // clean names, drop duplicate copies
+  const seen = new Set(), items = [];
+  for (const f of files) {
+    const p = NameTools.parse(f.name, extra), id = p.key + '|' + (p.vol ?? '');
+    if (seen.has(id)) continue; seen.add(id); items.push({ f, ...p });
+  }
+  const groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+  const live = new Set(items.map(i => i.f.id));
+  const { data: albs } = await sb.from('albums').select('*'); const albums = albs || [];
+  const { data: allBooks, error: be } = await sb.from('books').select('*').like('file_url', '%drive/v3/files/%'); if (be) throw be;
+  const byFile = new Map(); let removed = 0, added = 0;
+  const myAlbum = a => a.drive_folder === fid;
+  for (const b of allBooks || []) {
+    const id = fileIdOf(b.file_url); if (!id) continue;
+    const mine = b.drive_folder === fid || albums.some(a => myAlbum(a) && a.id === b.album_id);
+    if (mine && !live.has(id)) {                       // file was deleted from Drive → remove from site
       await sb.from('books').delete().eq('id', b.id); removed++;
       if (b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
-    } else if (fid) known.set(fid, b);
+    } else byFile.set(id, b);
   }
-  for (const [i, f] of files.entries()) {
-    const name = f.name.replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim(), old = known.get(f.id);
-    if (old) { if (old.volume !== i + 1 || old.title !== name) await sb.from('books').update({ volume: i + 1, title: name }).eq('id', old.id); continue; }
-    say(`Volume ${i + 1} of ${files.length}: making the cover…`);
-    const url = driveFileUrl(f.id); let cover = null;
-    try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
-    if (!cover) cover = await generateCover(name, opt.author || '');
-    const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
-    const { error } = await sb.from('books').insert({ title: name, author: opt.author || '', category: opt.category || 'General', file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: album.id, volume: i + 1 });
-    if (error) throw error; added++;
+  let n = 0, total = items.length, albumCount = 0, singles = 0;
+  for (const [, g] of groups) {
+    g.sort((x, y) => (x.vol ?? 1e9) - (y.vol ?? 1e9) || x.title.localeCompare(y.title, undefined, { numeric: true }));
+    let album = null;
+    if (g.length >= 2) {
+      const t = g[0].base;
+      album = albums.find(a => myAlbum(a) && a.title === t) || albums.find(a => a.title === t && !a.drive_folder);
+      if (album && !album.drive_folder) { await sb.from('albums').update({ drive_folder: fid }).eq('id', album.id); album.drive_folder = fid; }
+      if (!album) { const { data, error } = await sb.from('albums').insert({ title: t, description: '', sort: 99, drive_folder: fid }).select().single(); if (error) throw error; album = data; albums.push(album); }
+      albumCount++;
+    } else singles++;
+    for (const [i, it] of g.entries()) {
+      n++; const old = byFile.get(it.f.id), vol = album ? (it.vol ?? i + 1) : null, aid = album ? album.id : null;
+      if (old) {
+        const upd = {}; if (old.title !== it.title) upd.title = it.title; if (old.volume !== vol) upd.volume = vol; if ((old.album_id || null) !== aid) upd.album_id = aid; if (old.drive_folder !== fid) upd.drive_folder = fid;
+        if (Object.keys(upd).length) await sb.from('books').update(upd).eq('id', old.id);
+        continue;
+      }
+      say(`Book ${n} of ${total}: making the cover…`);
+      const url = driveFileUrl(it.f.id); let cover = null;
+      try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+      if (!cover) cover = await generateCover(it.title, opt.author || '');
+      const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
+      const { error } = await sb.from('books').insert({ title: it.title, author: opt.author || '', category: opt.category || 'General', file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: aid, volume: vol, drive_folder: fid });
+      if (error) throw error; added++;
+    }
   }
-  await sb.from('albums').update({ description: files.length + (files.length === 1 ? ' volume' : ' volumes') }).eq('id', album.id);
-  return { added, removed };
+  // tidy: albums of this folder that are now empty are removed; others get a fresh count
+  const { data: left } = await sb.from('books').select('album_id');
+  const cnt = {}; (left || []).forEach(b => { if (b.album_id) cnt[b.album_id] = (cnt[b.album_id] || 0) + 1; });
+  for (const a of albums.filter(myAlbum)) {
+    if (!cnt[a.id]) await sb.from('albums').delete().eq('id', a.id);
+    else await sb.from('albums').update({ description: cnt[a.id] + (cnt[a.id] === 1 ? ' volume' : ' volumes') }).eq('id', a.id);
+  }
+  return { albumCount, singles, added, removed, total };
 }
-window.driveSync = { driveList, syncDriveAlbum, folderIdOf };
+window.driveSync = { driveList, folderIdOf };
 
 async function adminImportFolder() {
   const st = $('#dfStatus'), go = $('#dfGo'); const say = t => { st.textContent = t; st.classList.remove('err-text'); };
@@ -373,52 +436,11 @@ async function adminImportFolder() {
   if (!fid) { st.textContent = 'Paste the folder link (it contains /folders/…).'; return; }
   go.disabled = true;
   try {
+    const words = $('#dfWords').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean); store.set('nameWords', words.join(', '));
     say('Reading the folder…');
-    const folder = await driveApi('files/' + fid, { fields: 'name' });
-    const files = await driveList(fid);
-    if (!files.length) throw new Error('No PDF files found in that folder. Check it is shared as “Anyone with the link”.');
-    // same folder imported before? reuse that album instead of making a new one
-    let album = null;
-    { const r = await sb.from('albums').select('*').eq('drive_folder', fid).maybeSingle(); if (r.error && /drive_folder/.test(r.error.message || '')) throw new Error('Run supabase_update_v5.sql in Supabase first (one time).'); album = r.data; }
-    if (!album) {   // an album from an earlier import with the same name? take it over
-      const nm = $('#dfTitle').value.trim() || folder.name;
-      const r2 = await sb.from('albums').select('*').eq('title', nm).is('drive_folder', null).limit(1);
-      if (r2.data && r2.data[0]) { album = r2.data[0]; await sb.from('albums').update({ drive_folder: fid }).eq('id', album.id); }
-    }
-    if (!album) {
-      const { data, error } = await sb.from('albums').insert({ title: $('#dfTitle').value.trim() || folder.name, description: '', sort: 99, drive_folder: fid }).select().single();
-      if (error) throw error; album = data;
-    }
-    const r = await syncDriveAlbum(album, files, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim() }, say);
-    toast(`Album matches Drive: ${files.length} volumes (+${r.added} new, −${r.removed} removed) ✓`, 5000); BOOKS = null; renderAdmin();
-  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
-  go.disabled = false;
-}
-
-async function adminFixDriveBooks() {
-  const st = $('#dvStatus'), go = $('#dvFix'); st.classList.remove('err-text');
-  go.disabled = true;
-  try {
-    const { data, error } = await sb.from('books').select('*').eq('file_type', 'drive');
-    if (error) throw error;
-    if (!data.length) { st.textContent = 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
-    let ok = 0, skipped = 0;
-    for (const [i, b] of data.entries()) {
-      const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
-      if (!id) { skipped++; continue; }
-      try {
-        const meta = await driveApi('files/' + id, { fields: 'mimeType' });
-        if (meta.mimeType !== 'application/pdf') { skipped++; continue; }
-        const url = driveFileUrl(id); let cover = null;
-        try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
-        const upd = { file_url: url, file_type: 'pdf' };
-        if (cover) { const path = `covers/${uid()}.jpg`; upd.cover_url = await uploadTo(path, cover, 'image/jpeg'); upd.cover_path = path; upd.cover_size = cover.size; }
-        const { error: ue } = await sb.from('books').update(upd).eq('id', b.id); if (ue) throw ue;
-        if (cover && b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
-        ok++;
-      } catch { skipped++; }
-    }
-    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF).`; BOOKS = null; toast('Drive books converted ✓');
+    const r = await importFolderSmart(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words }, say);
+    st.textContent = `Done: ${r.albumCount} albums + ${r.singles} single books (${r.total} files). New: ${r.added}, removed: ${r.removed}.`;
+    toast('Folder imported ✓', 4000); BOOKS = null; renderAdmin();
   } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
   go.disabled = false;
 }
@@ -493,7 +515,7 @@ async function adminAddBook() {
       }
     }
     const custom = $('#fCover').files[0];
-    if (custom) { coverBlob = custom; coverType = custom.type || 'image/jpeg'; }
+    if (custom) { say('Making the cover smaller…'); coverBlob = await shrinkImage(custom); coverType = coverBlob.type || 'image/jpeg'; }
     if (driveCover && !custom) {
       say('Saving book…');
       const { error: e2 } = await sb.from('books').insert({ title, author, category, file_url, file_path: null, file_type: 'drive', file_size: 0, cover_url: driveCover, cover_path: null, cover_size: 0, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null });
