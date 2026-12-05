@@ -1,8 +1,8 @@
 /* Service worker — makes the site installable and lets it work offline */
-const VERSION = 'mrm-islamic-v7';
+const VERSION = 'mrm-islamic-v8';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.json',
-  'js/config.js', 'js/util.js', 'js/prayer.js', 'js/alerts.js', 'js/scene.js', 'js/scene3d.js', 'js/photo.js', 'images/hero.jpg', 'images/hero-rise.jpg', 'images/hero-set.jpg', 'images/hero-night.jpg', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
+  'js/config.js', 'js/util.js', 'js/drivekey.js', 'js/prayer.js', 'js/alerts.js', 'js/scene.js', 'js/scene3d.js', 'js/photo.js', 'images/hero.jpg', 'images/hero-rise.jpg', 'images/hero-set.jpg', 'images/hero-night.jpg', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];
 
