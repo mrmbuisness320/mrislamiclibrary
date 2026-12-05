@@ -138,7 +138,15 @@ async function renderReader(id) {
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
   try {
-    if (book.file_type === 'pdf') await mountPdf(book, host);
+    const did = driveId(book.file_url), hasKey = typeof DRIVE_API_KEY !== 'undefined' && DRIVE_API_KEY;
+    if (book.file_type === 'drive' && did && hasKey) {            // Drive books are read inside the site too
+      try { await mountPdf({ ...book, file_url: `https://www.googleapis.com/drive/v3/files/${did}?alt=media&supportsAllDrives=true&key=${DRIVE_API_KEY}` }, host); }
+      catch { mountDrive(book, host); }
+    } else if (book.file_type === 'pdf' && /googleapis\.com\/drive\/v3\/files\//.test(book.file_url || '')) {
+      try { await mountPdf(book, host); }
+      catch { const m = book.file_url.match(/files\/([\w-]+)/); mountDrive({ ...book, file_url: `https://drive.google.com/file/d/${m[1]}/view` }, host); }
+    }
+    else if (book.file_type === 'pdf') await mountPdf(book, host);
     else if (book.file_type === 'txt') await mountText(book, host);
     else if (book.file_type === 'drive') mountDrive(book, host);
     else mountOpen(book, host);

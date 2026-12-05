@@ -131,6 +131,12 @@ async function renderAdmin() {
       <p class="muted small">Calculated from the files you uploaded here. Change the limit in <code>js/config.js</code> if you upgrade your Supabase plan. Books added only by link use no storage.</p>
     </div>
 
+    <div class="card">
+      <h3 class="card-title">Fix old Google Drive books</h3>
+      <p class="muted small">Books added earlier by Drive link show “Open link”. This converts them so they are read inside the site, and makes their cover from the first page.</p>
+      <button class="btn btn-gold btn-block" id="dvFix" type="button">Convert Drive books now</button><p class="small muted" id="dvStatus"></p>
+    </div>
+
     <div class="card" id="rmAdmin">
       <h3 class="card-title">Ramadan mode</h3>
       <label class="toggle"><input type="checkbox" id="rmOn"><i></i><span>Ramadan mode on (Sehri alarm + Sehri/Iftar times for everyone)</span></label>
@@ -252,6 +258,7 @@ async function renderAdmin() {
   $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
   $('#alGo').onclick = adminCreateAlbum;
   $('#dfGo').onclick = adminImportFolder;
+  $('#dvFix').onclick = adminFixDriveBooks;
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -388,6 +395,34 @@ async function adminImportFolder() {
   go.disabled = false;
 }
 
+async function adminFixDriveBooks() {
+  const st = $('#dvStatus'), go = $('#dvFix'); st.classList.remove('err-text');
+  go.disabled = true;
+  try {
+    const { data, error } = await sb.from('books').select('*').eq('file_type', 'drive');
+    if (error) throw error;
+    if (!data.length) { st.textContent = 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
+    let ok = 0, skipped = 0;
+    for (const [i, b] of data.entries()) {
+      const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
+      if (!id) { skipped++; continue; }
+      try {
+        const meta = await driveApi('files/' + id, { fields: 'mimeType' });
+        if (meta.mimeType !== 'application/pdf') { skipped++; continue; }
+        const url = driveFileUrl(id); let cover = null;
+        try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+        const upd = { file_url: url, file_type: 'pdf' };
+        if (cover) { const path = `covers/${uid()}.jpg`; upd.cover_url = await uploadTo(path, cover, 'image/jpeg'); upd.cover_path = path; upd.cover_size = cover.size; }
+        const { error: ue } = await sb.from('books').update(upd).eq('id', b.id); if (ue) throw ue;
+        if (cover && b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+        ok++;
+      } catch { skipped++; }
+    }
+    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF).`; BOOKS = null; toast('Drive books converted ✓');
+  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+  go.disabled = false;
+}
+
 async function adminCreateSections() {
   const st = $('#secStatus'); const say = t => { st.textContent = t; };
   const parent = BOOKS.find(b => String(b.id) === $('#secParent').value);
@@ -432,8 +467,17 @@ async function adminAddBook() {
       const url = $('#fUrl').value.trim();
       if (!/^https?:\/\//i.test(url)) throw new Error('Please paste a full link starting with http:// or https://');
       const did = driveId(url);
-      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title) title = did ? 'Untitled book (edit the title)' : titleFromUrl(url);
-      if (did) { file_url = url; driveCover = driveThumb(did); }
+      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title && !(did && driveKey())) title = did ? 'Untitled book (edit the title)' : titleFromUrl(url);
+      if (did && driveKey()) {   // read inside the site: use the PDF directly, cover from its first page
+        say('Reading the Drive file…');
+        let meta = {}; try { meta = await driveApi('files/' + did, { fields: 'name,mimeType' }); } catch (e) { throw new Error('Google Drive could not open the file. Set it to “Anyone with the link – Viewer”. (' + friendlyErr(e) + ')'); }
+        if (!title) title = String(meta.name || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim() || 'Untitled book';
+        if (meta.mimeType === 'application/pdf') {
+          file_type = 'pdf'; file_url = driveFileUrl(did);
+          if (!$('#fCover').files[0]) { say('Making the cover from the first page…'); try { coverBlob = await Promise.race([pdfCover({ url: file_url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { coverBlob = null; } }
+        } else { file_url = url; driveCover = driveThumb(did); }
+      }
+      else if (did) { file_url = url; driveCover = driveThumb(did); }
       else if ($('#fCopy').checked) {
         say('Downloading from the link…');
         let blob; try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob(); }
