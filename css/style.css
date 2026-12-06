@@ -449,3 +449,6 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 .adm-btn.on { background: linear-gradient(160deg, var(--g8, #1f5d3a), var(--g7, #2a7a4e)); color: #fff6d6; border-color: transparent; }
 .adm-btn.on svg { color: #f3d98a; }
 .p-jum .p-name { padding-left: 14px; }
+
+.tx-q { width: 100%; margin: 6px 0 10px; }
+.tx-row { margin-bottom: 8px; } .tx-k { font-size: .72rem; color: #8a8466; word-break: break-word; }
