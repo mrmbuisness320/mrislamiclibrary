@@ -148,7 +148,7 @@ async function renderReader(id) {
     }
     else if (book.file_type === 'pdf') await mountPdf(book, host);
     else if (book.file_type === 'txt') await mountText(book, host);
-    else if (book.file_type === 'drive') mountDrive(book, host);
+    else if (book.file_type === 'drive' || did) mountDrive(book, host);
     else mountOpen(book, host);
   } catch (e) {
     host.innerHTML = `<div class="card notice"><h3>Could not display inside the app</h3><p>${esc(friendlyErr(e))}</p>

@@ -156,6 +156,7 @@ async function renderAdmin() {
       <label class="field"><span>Developer Facebook page link</span><input id="sdFb" placeholder="https://facebook.com/…"></label>
       <div class="two"><label class="field"><span>Website Telegram link</span><input id="scTg" placeholder="https://t.me/… or @name"></label><label class="field"><span>Website contact e-mail</span><input id="scMail" type="email"></label></div>
       <label class="field"><span>Website Facebook link (optional)</span><input id="scFb"></label>
+      <div class="two"><label class="field"><span>Dhuhr time (your mosque, optional)</span><input id="stDhuhr" type="time"></label><label class="field"><span>Jumu'ah time (optional)</span><input id="stJum" type="time"></label></div>
       <label class="field"><span>Terms &amp; Conditions text <small class="muted">(empty = built-in text)</small></span><textarea id="stTerms" rows="6"></textarea></label>
       <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
     </div>
@@ -274,6 +275,7 @@ async function renderAdmin() {
         <button class="btn btn-green" id="eSave" type="submit">Save</button></div>
     </form></dialog>`;
 
+  adminAccordion();
   $('#aOut2').onclick = doSignOut;
   (async () => {
     await Alerts.loadSettings(); const r = Alerts.ramadan;
@@ -448,11 +450,11 @@ async function adminImportFolder() {
 async function adminSiteInfo() {
   await Site.load(); const d = Site.dev, c = Site.contact;
   $('#sdName').value = d.name || ''; $('#sdEmail').value = d.email || ''; $('#sdPhone').value = d.phone || ''; $('#sdFb').value = d.facebook || '';
-  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || '';
+  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || ''; $('#stDhuhr').value = (Site.times || {}).dhuhr || ''; $('#stJum').value = (Site.times || {}).jumuah || '';
   $('#siteSave').onclick = async () => {
     Site.dev = { name: $('#sdName').value.trim(), email: $('#sdEmail').value.trim(), phone: $('#sdPhone').value.trim(), facebook: $('#sdFb').value.trim() };
     Site.contact = { telegram: $('#scTg').value.trim(), email: $('#scMail').value.trim(), facebook: $('#scFb').value.trim() };
-    Site.terms = $('#stTerms').value.trim();
+    Site.terms = $('#stTerms').value.trim(); Site.times = { dhuhr: $('#stDhuhr').value, jumuah: $('#stJum').value };
     try { await Site.save(); toast('Site info saved ✓'); } catch (e) { toast('Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e), 6000); }
   };
 }
@@ -488,18 +490,20 @@ async function adminFixDriveBooks() {
     let ok = 0, skipped = 0;
     for (const [i, b] of data.entries()) {
       const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
+      const autoCover = async () => { if (b.cover_path) return; try { const c = await generateCover(b.title, b.author); const path = `covers/${uid()}.jpg`; const u = await uploadTo(path, c, 'image/jpeg'); await sb.from('books').update({ cover_url: u, cover_path: path, cover_size: c.size }).eq('id', b.id); } catch { /* ignore */ } };
       if (!id) { skipped++; continue; }
       try {
         const meta = await driveApi('files/' + id, { fields: 'mimeType' });
-        if (meta.mimeType !== 'application/pdf') { skipped++; continue; }
+        if (meta.mimeType !== 'application/pdf') { await autoCover(); skipped++; continue; }
         const url = driveFileUrl(id); let cover = null;
         try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
         const upd = { file_url: url, file_type: 'pdf' };
+        if (!cover && !b.cover_path) cover = await generateCover(b.title, b.author);
         if (cover) { const path = `covers/${uid()}.jpg`; upd.cover_url = await uploadTo(path, cover, 'image/jpeg'); upd.cover_path = path; upd.cover_size = cover.size; }
         const { error: ue } = await sb.from('books').update(upd).eq('id', b.id); if (ue) throw ue;
         if (cover && b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
         ok++;
-      } catch { skipped++; }
+      } catch { await autoCover(); skipped++; }
     }
     st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF).`; BOOKS = null; toast('Drive books converted ✓');
   } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
@@ -550,17 +554,20 @@ async function adminAddBook() {
       const url = $('#fUrl').value.trim();
       if (!/^https?:\/\//i.test(url)) throw new Error('Please paste a full link starting with http:// or https://');
       const did = driveId(url);
-      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title && !(did && driveKey())) title = did ? 'Untitled book (edit the title)' : titleFromUrl(url);
-      if (did && driveKey()) {   // read inside the site: use the PDF directly, cover from its first page
+      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title && !did) title = titleFromUrl(url);
+      if (did) {   // always readable inside the site; the cover comes from the PDF's first page, or is designed automatically
         say('Reading the Drive file…');
-        let meta = {}; try { meta = await driveApi('files/' + did, { fields: 'name,mimeType' }); } catch (e) { throw new Error('Google Drive could not open the file. Set it to “Anyone with the link – Viewer”. (' + friendlyErr(e) + ')'); }
-        if (!title) title = String(meta.name || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim() || 'Untitled book';
-        if (meta.mimeType === 'application/pdf') {
+        let meta = null, apiErr = '';
+        if (driveKey()) { try { meta = await driveApi('files/' + did, { fields: 'name,mimeType' }); } catch (e) { apiErr = friendlyErr(e); } } else apiErr = 'Drive API key missing (js/drivekey.js)';
+        if (!title) title = String((meta && meta.name) || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim() || 'Untitled book (edit the title)';
+        if (meta && meta.mimeType === 'application/pdf') {
           file_type = 'pdf'; file_url = driveFileUrl(did);
           if (!$('#fCover').files[0]) { say('Making the cover from the first page…'); try { coverBlob = await Promise.race([pdfCover({ url: file_url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { coverBlob = null; } }
-        } else { file_url = url; driveCover = driveThumb(did); }
+        } else {
+          file_type = 'drive'; file_url = url;   // shown with Google's viewer inside the site; cover is designed automatically
+          if (apiErr) ADMIN.note = 'Drive API could not read the file (' + apiErr + '). It is shown with the Google Drive viewer; check that sharing is “Anyone with the link – Viewer”.';
+        }
       }
-      else if (did) { file_url = url; driveCover = driveThumb(did); }
       else if ($('#fCopy').checked) {
         say('Downloading from the link…');
         let blob; try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob(); }
@@ -583,14 +590,14 @@ async function adminAddBook() {
       if (e2) throw e2;
       toast('Book added ✓ — Drive books keep their files in Google Drive'); BOOKS = null; renderAdmin(); return;
     }
-    if (!coverBlob) { say('Designing a cover…'); coverBlob = await generateCover(title, author); coverType = 'image/jpeg'; }
+    if (!coverBlob) { say('First page not available — designing a cover…'); coverBlob = await generateCover(title, author); coverType = 'image/jpeg'; }
     say('Saving cover…');
     const cover_path = `covers/${uid()}.${coverType.includes('png') ? 'png' : coverType.includes('webp') ? 'webp' : 'jpg'}`;
     const cover_url = await uploadTo(cover_path, coverBlob, coverType); uploaded.push(cover_path);
     say('Saving book…');
     const { error } = await sb.from('books').insert({ title, author, category, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null });
     if (error) throw error;
-    toast('Book added ✓'); BOOKS = null; renderAdmin();
+    toast(ADMIN.note ? 'Book added ✓ — ' + ADMIN.note : 'Book added ✓', ADMIN.note ? 9000 : 2500); ADMIN.note = ''; BOOKS = null; renderAdmin();
   } catch (e) {
     if (uploaded.length) { try { await bucket().remove(uploaded); } catch { /* ignore */ } }
     say('Could not add the book: ' + friendlyErr(e)); st.classList.add('err-text'); go.disabled = false;
@@ -645,4 +652,28 @@ async function adminDelete(book) {
     if (error) throw error;
     toast('Book deleted'); BOOKS = null; renderAdmin();
   } catch (e) { toast('Could not delete: ' + friendlyErr(e), 4000); }
+}
+
+/* The admin sections are shown as a list of buttons; only the tapped one opens. */
+function adminAccordion() {
+  const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
+  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Site info', 'Requests', 'Recent sign-ups'];
+  const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
+  cards.sort((a, b) => rank(a) - rank(b));
+  const menu = document.createElement('div'); menu.className = 'adm-menu';
+  const first = cards[0]; first.before(menu);
+  cards.forEach((c, i) => {
+    c.hidden = true; c.dataset.sec = i;
+    const h = c.querySelector('.card-title'), ic = h.querySelector('svg');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'adm-btn'; b.dataset.sec = i;
+    b.innerHTML = (ic ? ic.outerHTML : '') + '<span></span>'; b.querySelector('span').textContent = h.textContent.replace(/\(\d+\)/, '').split('(')[0].trim();
+    menu.appendChild(b);
+  });
+  const open = i => {
+    menu.querySelectorAll('.adm-btn').forEach(b => b.classList.toggle('on', b.dataset.sec === String(i)));
+    cards.forEach(c => { c.hidden = c.dataset.sec !== String(i); });
+    const c = cards[i]; if (c && !c.hidden) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  menu.onclick = e => { const b = e.target.closest('.adm-btn'); if (!b) return; open(b.classList.contains('on') ? -1 : b.dataset.sec); };
+  cards.forEach(c => menu.parentNode.appendChild(c));
 }

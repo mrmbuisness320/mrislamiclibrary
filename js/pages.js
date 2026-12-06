@@ -48,19 +48,19 @@ const DEFAULT_TERMS = `১. ভূমিকা
  * আমাদের শর্তাবলী নিয়ে আপনার কোনো প্রশ্ন বা পরামর্শ থাকলে সরাসরি ইমেইল করুন: connecttomrm320@gmail.com অথবা আমাদের যোগাযোগ পাতা দেখুন।`;
 
 const Site = (() => {
-  const S = { dev: { name: 'Developed by MRM App Development', email: '', facebook: '', phone: '' }, contact: { telegram: '', email: '', facebook: '' }, terms: '' };
-  const merge = v => { if (!v) return; ['dev', 'contact'].forEach(k => { if (v[k]) S[k] = { ...S[k], ...v[k] }; }); if (typeof v.terms === 'string') S.terms = v.terms; };
+  const S = { dev: { name: 'Developed by MRM App Development', email: '', facebook: '', phone: '' }, contact: { telegram: '', email: '', facebook: '' }, terms: '', times: { dhuhr: '', jumuah: '' } };
+  const merge = v => { if (!v) return; ['dev', 'contact'].forEach(k => { if (v[k]) S[k] = { ...S[k], ...v[k] }; }); if (typeof v.terms === 'string') S.terms = v.terms; if (v.times) S.times = { ...S.times, ...v.times }; };
   merge(store.get('siteInfo'));
   S.load = async () => {
     try {
       if (!sb) return S;
       const { data, error } = await sb.from('site_settings').select('value').eq('key', 'site').maybeSingle();
-      if (!error && data && data.value) { merge(data.value); store.set('siteInfo', { dev: S.dev, contact: S.contact, terms: S.terms }); }
+      if (!error && data && data.value) { merge(data.value); store.set('siteInfo', { dev: S.dev, contact: S.contact, terms: S.terms, times: S.times }); }
     } catch { /* table not created yet */ }
     return S;
   };
   S.save = async () => {
-    const value = { dev: S.dev, contact: S.contact, terms: S.terms };
+    const value = { dev: S.dev, contact: S.contact, terms: S.terms, times: S.times };
     const { error } = await sb.from('site_settings').upsert({ key: 'site', value });
     if (error) throw error; store.set('siteInfo', value);
   };
@@ -92,7 +92,7 @@ function openMenu() {
     <div class="menu-top"><strong>Menu</strong><button class="icon-btn" data-menu-close aria-label="Close">${icon('x', 22)}</button></div>
     ${SESSION && SESSION.user ? `<a class="menu-item" href="#/profile"><span class="mi-ic"><b>${esc((SESSION.user.email || '?')[0].toUpperCase())}</b></span><span class="mi-tx"><b>My Profile</b><small>${esc(SESSION.user.email || '')}</small></span></a>` : ''}
     ${MENU.map(([r, ic, t, s]) => `<a class="menu-item" href="#/${r}"><span class="mi-ic">${icon(ic, 22)}</span><span class="mi-tx"><b>${t}</b><small>${s}</small></span></a>`).join('')}
-    <p class="menu-foot">MRM Islamic Library</p></div>`;
+    <p class="menu-foot" data-noi18n>MRM Islamic Library</p></div>`;
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-menu-close]') || e.target.closest('.menu-item')) closeMenu(); });
   document.body.appendChild(d); requestAnimationFrame(() => d.classList.add('on'));
 }

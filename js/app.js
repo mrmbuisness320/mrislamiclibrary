@@ -159,10 +159,10 @@ async function renderHome() {
       </div>
     </section>
     <div class="cat-wrap"><div class="cat-row">
-      <a class="cat" href="#/quran"><span class="cat-badge">${icon('quran', 24)}</span><h3>Qur’anic<br>Texts</h3><span class="cat-art">${icon('quran', 54)}</span><span class="cat-go">Al-Quran</span></a>
-      <a class="cat" href="#/prayer"><span class="cat-badge">${icon('moon', 24)}</span><h3>Prayer<br>Times</h3><span class="cat-art">${icon('moon', 54)}</span><span class="cat-go">Salah Today</span></a>
-      <a class="cat" href="#/qibla"><span class="cat-badge">${icon('compass', 24)}</span><h3>Qibla<br>Compass</h3><span class="cat-art">${icon('compass', 54)}</span><span class="cat-go">Find Makkah</span></a>
-      <a class="cat" href="#/library"><span class="cat-badge">${icon('books', 24)}</span><h3>Islamic<br>Library</h3><span class="cat-art">${icon('books', 54)}</span><span class="cat-go">Browse Books</span></a>
+      <a class="cat" href="#/quran"><span class="cat-badge">${icon('quran', 24)}</span><h3>Quran</h3><span class="cat-art">${icon('quran', 54)}</span><span class="cat-go">Al-Quran</span></a>
+      <a class="cat" href="#/prayer"><span class="cat-badge">${icon('moon', 24)}</span><h3>Prayer Times</h3><span class="cat-art">${icon('moon', 54)}</span><span class="cat-go">Salah Today</span></a>
+      <a class="cat" href="#/qibla"><span class="cat-badge">${icon('compass', 24)}</span><h3>Qibla Compass</h3><span class="cat-art">${icon('compass', 54)}</span><span class="cat-go">Find Makkah</span></a>
+      <a class="cat" href="#/library"><span class="cat-badge">${icon('books', 24)}</span><h3>Islamic Library</h3><span class="cat-art">${icon('books', 54)}</span><span class="cat-go">Browse Books</span></a>
     </div></div>
     <section class="green-band"><div class="band-in">
       <div class="clock-card">
