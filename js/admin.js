@@ -445,6 +445,67 @@ async function adminImportFolder() {
   go.disabled = false;
 }
 
+async function adminSiteInfo() {
+  await Site.load(); const d = Site.dev, c = Site.contact;
+  $('#sdName').value = d.name || ''; $('#sdEmail').value = d.email || ''; $('#sdPhone').value = d.phone || ''; $('#sdFb').value = d.facebook || '';
+  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || '';
+  $('#siteSave').onclick = async () => {
+    Site.dev = { name: $('#sdName').value.trim(), email: $('#sdEmail').value.trim(), phone: $('#sdPhone').value.trim(), facebook: $('#sdFb').value.trim() };
+    Site.contact = { telegram: $('#scTg').value.trim(), email: $('#scMail').value.trim(), facebook: $('#scFb').value.trim() };
+    Site.terms = $('#stTerms').value.trim();
+    try { await Site.save(); toast('Site info saved ✓'); } catch (e) { toast('Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e), 6000); }
+  };
+}
+async function adminInbox() {
+  const box = $('#inboxList'); if (!box) return;
+  try {
+    const { data, error } = await sb.from('book_requests').select('*').order('created_at', { ascending: false }).limit(100); if (error) throw error;
+    if (!data.length) { box.innerHTML = '<p class="muted small">No requests yet.</p>'; return; }
+    box.innerHTML = data.map(r => `<div class="req ${r.done ? 'done' : ''}" data-id="${esc(r.id)}">
+      <div><b>${r.kind === 'support' ? 'Support' : 'Book request'}</b> · <small class="muted">${esc(new Date(r.created_at).toLocaleString())}</small></div>
+      ${r.kind === 'support' ? '' : `<div class="req-t">${esc(r.title)}${r.author ? ' — ' + esc(r.author) : ''}</div>`}
+      ${r.message ? `<div class="req-m">${esc(r.message)}</div>` : ''}
+      <small class="muted">${esc([r.user_email, r.contact].filter(Boolean).join(' · ') || 'no contact given')}</small>
+      <div class="req-a"><button class="btn btn-sm" data-rq="done">${r.done ? 'Undo' : 'Mark done'}</button><button class="btn btn-sm danger-btn" data-rq="del">Delete</button></div></div>`).join('');
+    box.onclick = async e => {
+      const b = e.target.closest('[data-rq]'); if (!b) return; const row = b.closest('.req'), id = row.dataset.id;
+      try {
+        if (b.dataset.rq === 'del') { if (!confirm('Delete this message?')) return; await sb.from('book_requests').delete().eq('id', id); }
+        else await sb.from('book_requests').update({ done: !row.classList.contains('done') }).eq('id', id);
+        adminInbox();
+      } catch (err) { toast(friendlyErr(err)); }
+    };
+  } catch (e) { box.innerHTML = '<p class="muted small">Not available yet — run supabase_update_v6.sql in Supabase. (' + esc(friendlyErr(e)) + ')</p>'; }
+}
+
+async function adminFixDriveBooks() {
+  const st = $('#dvStatus'), go = $('#dvFix'); st.classList.remove('err-text');
+  go.disabled = true;
+  try {
+    const { data, error } = await sb.from('books').select('*').eq('file_type', 'drive');
+    if (error) throw error;
+    if (!data.length) { st.textContent = 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
+    let ok = 0, skipped = 0;
+    for (const [i, b] of data.entries()) {
+      const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
+      if (!id) { skipped++; continue; }
+      try {
+        const meta = await driveApi('files/' + id, { fields: 'mimeType' });
+        if (meta.mimeType !== 'application/pdf') { skipped++; continue; }
+        const url = driveFileUrl(id); let cover = null;
+        try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+        const upd = { file_url: url, file_type: 'pdf' };
+        if (cover) { const path = `covers/${uid()}.jpg`; upd.cover_url = await uploadTo(path, cover, 'image/jpeg'); upd.cover_path = path; upd.cover_size = cover.size; }
+        const { error: ue } = await sb.from('books').update(upd).eq('id', b.id); if (ue) throw ue;
+        if (cover && b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+        ok++;
+      } catch { skipped++; }
+    }
+    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF).`; BOOKS = null; toast('Drive books converted ✓');
+  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+  go.disabled = false;
+}
+
 async function adminCreateSections() {
   const st = $('#secStatus'); const say = t => { st.textContent = t; };
   const parent = BOOKS.find(b => String(b.id) === $('#secParent').value);
