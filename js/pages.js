@@ -90,6 +90,7 @@ function openMenu() {
   const d = document.createElement('div'); d.id = 'menuLayer'; d.className = 'menu-layer';
   d.innerHTML = `<div class="menu-panel" role="dialog" aria-label="Menu">
     <div class="menu-top"><strong>Menu</strong><button class="icon-btn" data-menu-close aria-label="Close">${icon('x', 22)}</button></div>
+    ${SESSION && SESSION.user ? `<a class="menu-item" href="#/profile"><span class="mi-ic"><b>${esc((SESSION.user.email || '?')[0].toUpperCase())}</b></span><span class="mi-tx"><b>My Profile</b><small>${esc(SESSION.user.email || '')}</small></span></a>` : ''}
     ${MENU.map(([r, ic, t, s]) => `<a class="menu-item" href="#/${r}"><span class="mi-ic">${icon(ic, 22)}</span><span class="mi-tx"><b>${t}</b><small>${s}</small></span></a>`).join('')}
     <p class="menu-foot">MRM Islamic Library</p></div>`;
   d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-menu-close]') || e.target.closest('.menu-item')) closeMenu(); });

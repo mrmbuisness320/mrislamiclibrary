@@ -112,8 +112,8 @@ function updateHeader() {
   const el = $('#hdrRight'); if (!el) return;
   const mb = `<button class="icon-btn hdr-btn" data-menu aria-label="Menu">${icon('menu', 24)}</button>`;
   const av = SESSION && SESSION.user ? `<a class="avatar-btn" href="#/profile" aria-label="My profile">${esc((SESSION.user.email || '?')[0].toUpperCase())}</a>` : '';
-  if (isAdmin()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>${av}${mb}`;
-  else if (SESSION && SESSION.user) el.innerHTML = av + mb;
+  if (isAdmin()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>${mb}`;
+  else if (SESSION && SESSION.user) el.innerHTML = mb;
   else el.innerHTML = `<button class="icon-btn hdr-btn" id="hdrLogin" aria-label="Sign in">${icon('user', 22)}</button>${mb}`;
   const l = $('#hdrLogin'); if (l) l.onclick = showLogin;
 }
