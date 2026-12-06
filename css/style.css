@@ -441,3 +441,11 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 .terms-text { white-space: normal; line-height: 1.85; font-size: .95rem; }
 .field textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cfd8c8; background: #fff; font: inherit; resize: vertical; }
 .req { padding: 10px 0; border-bottom: 1px solid #e6eadf; display: grid; gap: 4px; } .req.done { opacity: .5; } .req-t { font-weight: 600; } .req-m { white-space: pre-wrap; font-size: .9rem; } .req-a { display: flex; gap: 8px; margin-top: 4px; }
+
+/* admin: section buttons */
+.adm-menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.adm-btn { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line, #e3d9b8); background: #fff; color: var(--g8, #1f5d3a); font: inherit; font-weight: 600; font-size: .92rem; text-align: left; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.05); }
+.adm-btn svg { flex: none; width: 20px; height: 20px; color: var(--gold, #b8902f); }
+.adm-btn.on { background: linear-gradient(160deg, var(--g8, #1f5d3a), var(--g7, #2a7a4e)); color: #fff6d6; border-color: transparent; }
+.adm-btn.on svg { color: #f3d98a; }
+.p-jum .p-name { padding-left: 14px; }
