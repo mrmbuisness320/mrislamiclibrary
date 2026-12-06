@@ -157,8 +157,17 @@ async function renderAdmin() {
       <div class="two"><label class="field"><span>Website Telegram link</span><input id="scTg" placeholder="https://t.me/… or @name"></label><label class="field"><span>Website contact e-mail</span><input id="scMail" type="email"></label></div>
       <label class="field"><span>Website Facebook link (optional)</span><input id="scFb"></label>
       <div class="two"><label class="field"><span>Dhuhr time (your mosque, optional)</span><input id="stDhuhr" type="time"></label><label class="field"><span>Jumu'ah time (optional)</span><input id="stJum" type="time"></label></div>
+      <label class="field"><span>Hijri date shift (days)</span><input id="stHij" type="number" min="-2" max="2" step="1" placeholder="0"></label>
       <label class="field"><span>Terms &amp; Conditions text <small class="muted">(empty = built-in text)</small></span><textarea id="stTerms" rows="6"></textarea></label>
       <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
+    </div>
+
+    <div class="card" id="textsAdmin">
+      <h3 class="card-title">${icon('edit', 18)} Site texts</h3>
+      <p class="muted small">Change any word or sentence of the site. Search, type the new text and press Save. Everyone sees it. Empty = original text.</p>
+      <input id="txQ" class="tx-q" placeholder="Search a word…" autocomplete="off">
+      <div id="txList"></div>
+      <button class="btn btn-gold btn-block" id="txSave" type="button">Save texts</button><p class="small muted" id="txStatus"></p>
     </div>
 
     <div class="card" id="inbox">
@@ -290,7 +299,7 @@ async function renderAdmin() {
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox();
+  adminSiteInfo(); adminInbox(); adminTexts();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -450,11 +459,11 @@ async function adminImportFolder() {
 async function adminSiteInfo() {
   await Site.load(); const d = Site.dev, c = Site.contact;
   $('#sdName').value = d.name || ''; $('#sdEmail').value = d.email || ''; $('#sdPhone').value = d.phone || ''; $('#sdFb').value = d.facebook || '';
-  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || ''; $('#stDhuhr').value = (Site.times || {}).dhuhr || ''; $('#stJum').value = (Site.times || {}).jumuah || '';
+  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || ''; $('#stDhuhr').value = (Site.times || {}).dhuhr || ''; $('#stJum').value = (Site.times || {}).jumuah || ''; $('#stHij').value = (Site.times || {}).hijriAdj || '';
   $('#siteSave').onclick = async () => {
     Site.dev = { name: $('#sdName').value.trim(), email: $('#sdEmail').value.trim(), phone: $('#sdPhone').value.trim(), facebook: $('#sdFb').value.trim() };
     Site.contact = { telegram: $('#scTg').value.trim(), email: $('#scMail').value.trim(), facebook: $('#scFb').value.trim() };
-    Site.terms = $('#stTerms').value.trim(); Site.times = { dhuhr: $('#stDhuhr').value, jumuah: $('#stJum').value };
+    Site.terms = $('#stTerms').value.trim(); Site.times = { dhuhr: $('#stDhuhr').value, jumuah: $('#stJum').value, hijriAdj: Math.max(-2, Math.min(2, parseInt($('#stHij').value, 10) || 0)) };
     try { await Site.save(); toast('Site info saved ✓'); } catch (e) { toast('Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e), 6000); }
   };
 }
@@ -657,7 +666,7 @@ async function adminDelete(book) {
 /* The admin sections are shown as a list of buttons; only the tapped one opens. */
 function adminAccordion() {
   const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
-  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Site info', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
@@ -676,4 +685,28 @@ function adminAccordion() {
   };
   menu.onclick = e => { const b = e.target.closest('.adm-btn'); if (!b) return; open(b.classList.contains('on') ? -1 : b.dataset.sec); };
   cards.forEach(c => menu.parentNode.appendChild(c));
+}
+
+function adminTexts() {
+  const list = $('#txList'); if (!list || typeof I18N === 'undefined') return;
+  const all = I18N.list(), ov = I18N.overrides(), draft = { ...ov };
+  const draw = () => {
+    const q = $('#txQ').value.trim().toLowerCase();
+    const rows = all.filter(([k, v]) => !q || k.toLowerCase().includes(q) || v.toLowerCase().includes(q)).slice(0, 40);
+    list.innerHTML = rows.length ? rows.map(([k, v]) => `<label class="field tx-row"><span class="tx-k" data-noi18n>${esc(k)}</span>
+      <input data-k="${esc(k)}" value="${esc(draft[k] !== undefined ? draft[k] : v)}" data-noi18n>${draft[k] !== undefined ? '<small class="muted" data-noi18n>বদলানো হয়েছে</small>' : ''}</label>`).join('') : '<p class="muted small">Nothing found.</p>';
+  };
+  $('#txQ').oninput = draw;
+  list.oninput = e => {
+    const i = e.target.closest('input[data-k]'); if (!i) return; const k = i.dataset.k, orig = Object.fromEntries(all)[k];
+    if (i.value.trim() === '' || i.value === orig) delete draft[k]; else draft[k] = i.value;
+  };
+  $('#txSave').onclick = async () => {
+    const st = $('#txStatus'); st.classList.remove('err-text'); st.textContent = 'Saving…';
+    try {
+      const { error } = await sb.from('site_settings').upsert({ key: 'texts', value: draft }); if (error) throw error;
+      I18N.setOverrides(draft); sessionStorage.removeItem('ovReload'); st.textContent = 'Saved ✓ — reloading…'; setTimeout(() => location.reload(), 700);
+    } catch (e) { st.textContent = 'Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e); st.classList.add('err-text'); }
+  };
+  draw();
 }

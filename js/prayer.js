@@ -118,7 +118,7 @@ async function renderPrayer() {
     <div class="card rm-card" id="rmCard" hidden></div>
     <div class="date-nav">
       <button class="icon-btn" id="dPrev" aria-label="Previous day">${icon('left')}</button>
-      <div class="date-label"><strong id="dLabel"></strong><span class="muted small" id="dHijri"></span></div>
+      <div class="date-label"><strong id="dLabel"></strong><span class="muted small" id="dHijri" data-noi18n></span></div>
       <button class="icon-btn" id="dNext" aria-label="Next day">${icon('right')}</button>
     </div>
     <div class="card" id="pList"></div>
@@ -141,9 +141,7 @@ async function renderPrayer() {
   mSel.onchange = () => { const m = Prayer.METHODS[mSel.value]; store.set('prayerOpts', { ...Prayer.opts(), fajrAngle: m.fajr, ishaAngle: m.isha }); draw(); };
   aSel.onchange = () => { store.set('prayerOpts', { ...Prayer.opts(), asrFactor: +aSel.value }); draw(); };
 
-  function hijri(d) {
-    try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' }).formatToParts(d).filter(x => x.type !== 'era').map(x => x.value).join('').replace(/\s+(AH|BC|AD)\b/g, '').trim() + ' AH'; } catch { return ''; }
-  }
+  function hijri(d) { return hijriBn(d); }
   function draw() {
     $('#locName').textContent = loc.name;
     $('#locCoords').textContent = `${loc.lat.toFixed(3)}°, ${loc.lng.toFixed(3)}°` + (loc.source === 'default' ? ' · default city' : '');

@@ -168,7 +168,7 @@ async function renderHome() {
       <div class="clock-card">
         <div class="clock" id="clock">--:--<small>:--</small></div>
         <div class="hero-date" id="hDate"></div>
-        <div class="hero-hijri" id="hHijri"></div>
+        <div class="hero-hijri" id="hHijri" data-noi18n></div>
         <div class="hero-next" id="hNext"></div>
       </div>
       ${last ? `<a class="card resume" href="#/quran/${last.surah}/${last.ayah}"><span class="resume-ic">${icon('bookmark', 22)}</span>
@@ -180,9 +180,8 @@ async function renderHome() {
 
   const scene = Scene.create($('#heroScene'), 'hero'); onLeave(() => scene.destroy());
   const hi = $('#homeInstall'); if (hi) hi.onclick = installApp;
-  let hijri = '';
-  try { hijri = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'long', year: 'numeric' })
-    .formatToParts(new Date()).filter(x => x.type !== 'era' && !(x.type === 'literal' && /^\s*$/.test(x.value) && false)).map(x => x.value).join('').replace(/\s+(AH|BC|AD)\b/g, '').trim() + ' AH'; } catch { /* ignore */ }
+  let hijri = hijriBn(new Date());
+  if (typeof Site !== 'undefined') Site.load().then(() => { hijri = hijriBn(new Date()); });
   const tick = () => {
     const n = new Date();
     const h = n.getHours() % 12 || 12, p = x => String(x).padStart(2, '0');

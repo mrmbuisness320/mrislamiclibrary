@@ -164,3 +164,15 @@ const Speech = (() => {
   }
   return { say, stop, ok };
 })();
+
+/* Hijri date in Bengali, e.g. "২৬ জমাদিউস সানি ১৪৪৮ হিজরি". Month names come from a fixed list, not from the browser. */
+const HIJRI_BN = ['মুহাররম', 'সফর', 'রবিউল আউয়াল', 'রবিউস সানি', 'জমাদিউল আউয়াল', 'জমাদিউস সানি', 'রজব', 'শাবান', 'রমজান', 'শাওয়াল', 'জিলকদ', 'জিলহজ'];
+function hijriBn(d) {
+  try {
+    const adj = (typeof Site !== 'undefined' && Site.times && Number(Site.times.hijriAdj)) || 0;
+    const dd = new Date((d || new Date()).getTime() + adj * 86400000);
+    const p = {}; new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(dd).forEach(x => { p[x.type] = x.value; });
+    const bn = s => String(s).replace(/\d/g, c => '০১২৩৪৫৬৭৮৯'[c]);
+    return `${bn(p.day)} ${HIJRI_BN[+p.month - 1] || ''} ${bn(p.year)} হিজরি`;
+  } catch { return ''; }
+}

@@ -98,6 +98,7 @@ const I18N = (() => {
   });
   const PH = { 'Developed by MRM App Development': 'ডেভেলপড বাই MRM অ্যাপ ডেভেলপমেন্ট', 'https://facebook.com/…': 'https://facebook.com/…', 'https://t.me/… or @name': 'https://t.me/… বা @নাম', 'e.g. Hadith': 'যেমন: হাদীস', 'e.g. All volumes': 'যেমন: সব খণ্ড', 'Name | 12 | 50': 'নাম | ১২ | ৫০', 'https://…/book.pdf': 'https://…/book.pdf', 'Author name': 'লেখকের নাম', 'Seerah, Hadith, Fiqh…': 'সীরাত, হাদীস, ফিকহ…' };
   Object.assign(D, PH);
+  Object.assign(D, { 'Site texts': 'সাইটের লেখা', 'Hijri date shift (days)': 'হিজরি তারিখ সমন্বয় (দিন)' });
   Object.assign(D, { 'Prayer Times': 'নামাজের সময়সূচি', 'Qibla Compass': 'কিবলা কম্পাস', 'Quran': 'কুরআন', 'Al-Quran': 'আল-কুরআন', 'Salah Today': 'আজকের নামাজ', 'Find Makkah': 'মক্কার দিক', 'Browse Books': 'বই দেখুন', 'Quran · Prayer Times · Qibla · Books': 'কুরআন · নামাজের সময়সূচি · কিবলা · বই', "Jumu'ah": 'জুমা', 'Dhuhr': 'যোহর', 'Dhuhr time (your mosque, optional)': 'যোহরের সময় (আপনার মসজিদ, ঐচ্ছিক)', "Jumu'ah time (optional)": 'জুমার সময় (ঐচ্ছিক)' });
   Object.assign(D, {
     'Wrong email or password.': 'ইমেইল বা পাসওয়ার্ড ভুল।',
@@ -133,13 +134,23 @@ const I18N = (() => {
   const MON3 = { Jan: 'জানু', Feb: 'ফেব্রু', Mar: 'মার্চ', Apr: 'এপ্রিল', Jun: 'জুন', Jul: 'জুলাই', Aug: 'আগস্ট', Sep: 'সেপ্টে', Oct: 'অক্টো', Nov: 'নভে', Dec: 'ডিসে' };
   const WEEK = { Saturday: 'শনিবার', Sunday: 'রবিবার', Monday: 'সোমবার', Tuesday: 'মঙ্গলবার', Wednesday: 'বুধবার', Thursday: 'বৃহস্পতিবার', Friday: 'শুক্রবার' };
   const HIJRI = { 'Muharram': 'মুহাররম', 'Safar': 'সফর', "Rabiʻ I": 'রবিউল আউয়াল', "Rabiʻ II": 'রবিউস সানি', 'Jumada I': 'জমাদিউল আউয়াল', 'Jumada II': 'জমাদিউস সানি', 'Rajab': 'রজব', "Shaʻban": 'শাবান', 'Ramadan': 'রমজান', 'Shawwal': 'শাওয়াল', "Dhuʻl-Qiʻdah": 'জিলকদ', "Dhuʻl-Hijjah": 'জিলহজ' };
+  let OV = {}; try { OV = JSON.parse(localStorage.getItem('siteTexts') || '{}') || {}; } catch { OV = {}; }
+  async function loadOv() {   // texts the developer changed in the admin panel
+    try {
+      if (typeof sb === 'undefined' || !sb) return;
+      const { data, error } = await sb.from('site_settings').select('value').eq('key', 'texts').maybeSingle();
+      if (error || !data) return;
+      const v = data.value || {}, a = JSON.stringify(v), b = JSON.stringify(OV);
+      if (a !== b) { try { localStorage.setItem('siteTexts', a); } catch { /* ignore */ } OV = v; if (!sessionStorage.getItem('ovReload')) { sessionStorage.setItem('ovReload', '1'); location.reload(); } }
+    } catch { /* table not ready */ }
+  }
   function tr(raw) {
     if (!raw || !/[A-Za-z0-9]/.test(raw)) return raw;
     const lead = raw.match(/^\s*/)[0], trail = raw.match(/\s*$/)[0]; let t = raw.trim(); if (!t) return raw;
     t = t.replace(/&amp;/g, '&');
     t = t.replace(/\s·\sin\s((?:\d+\s?[hms]\s?)+)$/, (m, d) => ' · ' + d.replace(/(\d+)\s?h/, '$1 ঘণ্টা').replace(/(\d+)\s?m/, '$1 মিনিট').replace(/(\d+)\s?s/, '$1 সেকেন্ড').trim() + ' পরে');
     t = t.replace(/ in Supabase\. \(relation does not exist\)/, ' (টেবিল এখনো নেই)').replace(/\bof (\d)/, 'এর মধ্যে $1').replace(/“Install app” বা “Add to Home screen”/, '“অ্যাপ ইনস্টল” বা “হোম স্ক্রিনে যোগ করুন”').replace(/Badarganj, Rangpur/g, 'বদরগঞ্জ, রংপুর').replace(/\bGB\b/g, 'জিবি');
-    let out = D[t];
+    let out = OV[t] !== undefined ? OV[t] : D[t];
     if (out === undefined) { for (const [rx, fn] of RX) { const m = t.match(rx); if (m) { out = fn(...m); break; } } }
     if (out === undefined) { for (const [p, b] of PRE) if (t.startsWith(p)) { out = b + t.slice(p.length); break; } }
     if (out === undefined) {
@@ -170,5 +181,6 @@ const I18N = (() => {
   const _c = window.confirm.bind(window), _a = window.alert.bind(window);
   window.confirm = m => _c(tr(String(m))); window.alert = m => _a(tr(String(m)));
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-  return { tr };
+  setTimeout(loadOv, 600);
+  return { tr, list: () => Object.entries(D).filter(([k]) => /[A-Za-z]/.test(k)), overrides: () => ({ ...OV }), setOverrides: o => { OV = { ...o }; try { localStorage.setItem('siteTexts', JSON.stringify(OV)); } catch { /* ignore */ } } };
 })();
