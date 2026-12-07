@@ -126,25 +126,26 @@ async function renderReader(id) {
     const books = await loadBooks();
     book = books.find(b => String(b.id) === String(id));
     if (!book) { const { data, error } = await sb.from('books').select('*').eq('id', id).single(); if (error) throw error; book = data; }
-  } catch (e) { v.innerHTML = errorBlock('Book not found', friendlyErr(e)) + `<p class="center"><a class="btn btn-green" href="#/library">Back to library</a></p>`; return; }
+  } catch (e) {
+    const r = offReg.get()[id];
+    if (r) book = { id, title: r.title, author: '', file_type: 'pdf', file_url: '' };
+    else { v.innerHTML = errorBlock('Book not found', friendlyErr(e)) + `<p class="center"><a class="btn btn-green" href="#/library">Back to library</a></p>`; return; } }
 
   countBookView(book);
   v.innerHTML = `
     <div class="reader-head">
       <a class="icon-btn" href="${book.album_id ? '#/library/album/' + esc(book.album_id) : '#/library'}" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
-      <a class="icon-btn" href="${esc(dlUrl(book))}" target="_blank" rel="noopener" download aria-label="Download / open original">${icon('download')}</a>
+      ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
+  bindOffline(book);
   try {
-    const did = driveId(book.file_url), hasKey = typeof DRIVE_API_KEY !== 'undefined' && DRIVE_API_KEY;
-    if (book.file_type === 'drive' && did && hasKey) {            // Drive books are read inside the site too
-      try { await mountPdf({ ...book, file_url: `https://www.googleapis.com/drive/v3/files/${did}?alt=media&supportsAllDrives=true&key=${DRIVE_API_KEY}` }, host); }
-      catch { mountDrive(book, host); }
-    } else if (book.file_type === 'pdf' && /googleapis\.com\/drive\/v3\/files\//.test(book.file_url || '')) {
+    const did = driveApiId(book.file_url) || driveId(book.file_url), hasKey = typeof driveReadKeys === 'function' && driveReadKeys().length;
+    if ((book.file_type === 'drive' || book.file_type === 'pdf') && did && (hasKey || await offlineHas(book.id))) {   // Drive books are read inside the site; the key with room left is used
       try { await mountPdf(book, host); }
-      catch { const m = book.file_url.match(/files\/([\w-]+)/); mountDrive({ ...book, file_url: `https://drive.google.com/file/d/${m[1]}/view` }, host); }
+      catch { mountDrive({ ...book, file_url: `https://drive.google.com/file/d/${did}/view` }, host); }
     }
     else if (book.file_type === 'pdf') await mountPdf(book, host);
     else if (book.file_type === 'txt') await mountText(book, host);
@@ -172,8 +173,7 @@ const dlUrl = b => { const d = driveId(b.file_url); return safeUrl(d ? driveDown
 function mountDrive(book, host) {
   const id = driveId(book.file_url);
   if (!id) return mountOpen(book, host);
-  host.innerHTML = `<div class="drive-wrap"><iframe class="drive-frame" src="${esc(drivePreview(id))}" allow="autoplay" loading="lazy" title="${esc(book.title)}"></iframe></div>
-    <p class="muted small center">If the book does not show, <a href="${esc(safeUrl(book.file_url))}" target="_blank" rel="noopener">open it in Google Drive</a>.</p>`;
+  host.innerHTML = `<div class="drive-wrap"><iframe class="drive-frame" src="${esc(drivePreview(id))}" allow="autoplay" loading="lazy" title="${esc(book.title)}"></iframe></div>`;
 }
 
 function mountOpen(book, host) {
@@ -203,7 +203,7 @@ async function mountText(book, host) {
 async function mountPdf(book, host) {
   if (!window.pdfjsLib) throw new Error('The PDF viewer could not be loaded. Check your internet connection.');
   pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-  const pdf = await pdfjsLib.getDocument({ url: book.file_url }).promise;
+  const pdf = await openPdfDoc(book);
   const key = 'pg_' + book.id;
   const lo = Math.min(pdf.numPages, Math.max(1, book.page_from || 1)), hi = Math.min(pdf.numPages, Math.max(lo, book.page_to || pdf.numPages));
   const sec = !!book.page_from;
@@ -248,4 +248,72 @@ async function mountPdf(book, host) {
   let rt; const onR = () => { clearTimeout(rt); rt = setTimeout(draw, 200); };
   window.addEventListener('resize', onR); onLeave(() => { window.removeEventListener('resize', onR); token++; try { cur && cur.cancel(); pdf.destroy(); } catch { /* ignore */ } });
   await draw();
+}
+
+
+/* ---------- Offline reading: the PDF is saved on the phone and opens without internet ---------- */
+const OFF_CACHE = 'mrm-books-v1';
+const offReg = {
+  get() { try { return JSON.parse(localStorage.getItem('offBooks') || '{}') || {}; } catch { return {}; } },
+  set(o) { try { localStorage.setItem('offBooks', JSON.stringify(o)); } catch { /* ignore */ } }
+};
+const offReq = id => new Request(location.origin + '/__offline__/' + encodeURIComponent(id));
+const offlineOk = b => !!(window.caches && (b.file_type === 'pdf' || ((driveApiId(b.file_url) || driveId(b.file_url)) && b.file_type === 'drive')) && (b.file_url || offReg.get()[b.id]));
+async function offlineHas(id) { try { return !!offReg.get()[id] && !!(await (await caches.open(OFF_CACHE)).match(offReq(id))); } catch { return false; } }
+async function offlineGet(id) {
+  try { if (!offReg.get()[id]) return null; const r = await (await caches.open(OFF_CACHE)).match(offReq(id)); return r ? await r.arrayBuffer() : null; } catch { return null; }
+}
+function pdfSources(book) {
+  const did = driveApiId(book.file_url) || driveId(book.file_url);
+  return did && typeof driveReadKeys === 'function' ? driveReadKeys().map(k => driveReadUrl(did, k)) : [book.file_url];
+}
+async function openPdfDoc(book) {
+  const data = await offlineGet(book.id);
+  if (data) return pdfjsLib.getDocument({ data }).promise;
+  let last;
+  for (const url of pdfSources(book)) { try { return await pdfjsLib.getDocument({ url }).promise; } catch (e) { last = e; } }
+  throw last || new Error('The book could not be opened.');
+}
+async function offlineSave(book, onProgress) {
+  let res, last;
+  for (const url of pdfSources(book)) { try { const r = await fetch(url); if (r.ok) { res = r; break; } last = new Error('HTTP ' + r.status); } catch (e) { last = e; } }
+  if (!res) throw last || new Error('Download failed');
+  const total = +res.headers.get('content-length') || 0, chunks = []; let got = 0;
+  if (res.body && res.body.getReader) {
+    const rd = res.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(value); got += value.length; if (total) onProgress(Math.round(got / total * 100)); }
+  } else { const b = await res.arrayBuffer(); chunks.push(new Uint8Array(b)); got = b.byteLength; }
+  const blob = new Blob(chunks, { type: 'application/pdf' });
+  await (await caches.open(OFF_CACHE)).put(offReq(book.id), new Response(blob, { headers: { 'content-type': 'application/pdf' } }));
+  const reg = offReg.get(); reg[book.id] = { title: book.title, size: blob.size, at: Date.now() }; offReg.set(reg);
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch { /* ignore */ }
+}
+async function offlineRemove(id) {
+  try { await (await caches.open(OFF_CACHE)).delete(offReq(id)); } catch { /* ignore */ }
+  const reg = offReg.get(); delete reg[id]; offReg.set(reg);
+}
+function bindOffline(book) {
+  const btn = $('#offBtn'); if (!btn) return;
+  const label = t => { btn.querySelector('span').textContent = t; };
+  const refresh = async () => { const has = await offlineHas(book.id); btn.classList.toggle('on', has); label(has ? 'Saved offline ✓' : 'Read offline'); return has; };
+  refresh();
+  btn.onclick = async () => {
+    if (btn.disabled) return;
+    if (await offlineHas(book.id)) { if (confirm('Remove this book from this phone?')) { await offlineRemove(book.id); refresh(); toast('Removed from this phone'); } return; }
+    btn.disabled = true; label('Saving…');
+    try { await offlineSave(book, p => label('Saving ' + p + '%')); toast('Saved — you can read it without internet ✓'); }
+    catch (e) { toast('Could not save: ' + ((e && e.message) || 'network problem'), 5000); }
+    btn.disabled = false; refresh();
+  };
+}
+async function renderOffline() {
+  const v = $('#view'), reg = offReg.get(), ids = Object.keys(reg);
+  const mb = n => (n / 1048576).toFixed(1) + ' MB';
+  v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/home" aria-label="Back">${icon('left')}</a>
+    <div class="rh-mid"><strong>Offline books</strong><small>Books saved on this phone</small></div></div>
+    ${ids.length ? `<div class="alist">${ids.map(id => `
+      <div class="arow off-row"><a class="a-mid" href="#/read/${esc(id)}"><strong>${esc(reg[id].title)}</strong><small>${mb(reg[id].size || 0)}</small></a>
+      <button class="btn btn-sm off-del" data-id="${esc(id)}" type="button">Remove</button></div>`).join('')}</div>`
+      : '<div class="card notice"><p>No saved books yet. Open a book and press “Read offline”.</p></div>'}`;
+  v.querySelectorAll('.off-del').forEach(b => { b.onclick = async () => { await offlineRemove(b.dataset.id); renderOffline(); }; });
 }

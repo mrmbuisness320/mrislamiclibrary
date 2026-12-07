@@ -46,6 +46,7 @@ function wrapLines(ctx, text, maxW) {
   return lines;
 }
 async function generateCover(title, author) {
+  title = String(title || '').replace(/\s*[\[(]\s*[\])]/g, '').trim(); if (/[\u0980-\u09FF]/.test(title)) title = title.replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
   const W = 600, H = 840, c = document.createElement('canvas'); c.width = W; c.height = H;
   const ctx = c.getContext('2d');
   try { await Promise.all([document.fonts.load('700 54px "Cormorant Garamond"'), document.fonts.load('700 54px "Noto Serif Bengali"', title), document.fonts.load('600 28px "Poppins"')]); } catch { /* ignore */ }
@@ -160,6 +161,14 @@ async function renderAdmin() {
       <label class="field"><span>Hijri date shift (days)</span><input id="stHij" type="number" min="-2" max="2" step="1" placeholder="0"></label>
       <label class="field"><span>Terms &amp; Conditions text <small class="muted">(empty = built-in text)</small></span><textarea id="stTerms" rows="6"></textarea></label>
       <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
+    </div>
+
+    <div class="card" id="driveCheck">
+      <h3 class="card-title">${icon('book', 18)} Drive check</h3>
+      <p class="muted small">Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.</p>
+      <input id="dcUrl" placeholder="https://drive.google.com/file/d/…" autocomplete="off">
+      <button class="btn btn-gold btn-block" id="dcGo" type="button">Check</button>
+      <pre class="dc-out" id="dcOut" data-noi18n></pre>
     </div>
 
     <div class="card" id="textsAdmin">
@@ -299,7 +308,7 @@ async function renderAdmin() {
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox(); adminTexts();
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -493,9 +502,25 @@ async function adminFixDriveBooks() {
   const st = $('#dvStatus'), go = $('#dvFix'); st.classList.remove('err-text');
   go.disabled = true;
   try {
+    // 0) names with empty "[ ]" — tidy the title and rebuild the cover (first page, or an automatic design)
+    const { data: allBooks } = await sb.from('books').select('*');
+    const bad = (allBooks || []).filter(b => /[\[(]\s*[\])]/.test(b.title || ''));
+    for (const [i, b] of bad.entries()) {
+      st.textContent = `Tidying names ${i + 1} of ${bad.length}…`;
+      try {
+        const title = b.title.replace(/\s*[\[(]\s*[\])]/g, '').trim() || b.title;
+        const did = driveId(b.file_url); let cover = null;
+        const src = did && driveKey() ? driveFileUrl(did) : (b.file_type === 'pdf' && b.file_url) || null;
+        if (src) { try { cover = await Promise.race([pdfCover({ url: src }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; } }
+        if (!cover) cover = await generateCover(title, b.author);
+        const path = `covers/${uid()}.jpg`, upd = { title, cover_url: await uploadTo(path, cover, 'image/jpeg'), cover_path: path, cover_size: cover.size };
+        const { error: te } = await sb.from('books').update(upd).eq('id', b.id); if (te) throw te;
+        if (b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+      } catch { /* keep going */ }
+    }
     const { data, error } = await sb.from('books').select('*').eq('file_type', 'drive');
     if (error) throw error;
-    if (!data.length) { st.textContent = 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
+    if (!data.length) { st.textContent = bad.length ? `Done: ${bad.length} names tidied.` : 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
     let ok = 0, skipped = 0;
     for (const [i, b] of data.entries()) {
       const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
@@ -514,7 +539,7 @@ async function adminFixDriveBooks() {
         ok++;
       } catch { await autoCover(); skipped++; }
     }
-    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF).`; BOOKS = null; toast('Drive books converted ✓');
+    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF)` + (bad.length ? `, ${bad.length} names tidied.` : '.'); BOOKS = null; toast('Drive books converted ✓');
   } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
   go.disabled = false;
 }
@@ -666,7 +691,7 @@ async function adminDelete(book) {
 /* The admin sections are shown as a list of buttons; only the tapped one opens. */
 function adminAccordion() {
   const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
-  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
@@ -709,4 +734,29 @@ function adminTexts() {
     } catch (e) { st.textContent = 'Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e); st.classList.add('err-text'); }
   };
   draw();
+}
+
+function adminDriveCheck() {
+  const go = $('#dcGo'); if (!go) return;
+  const HINT = { API_KEY_HTTP_REFERRER_BLOCKED: 'This key is restricted to another site address. Add your site (https://NAME.github.io/*) to its allowed referrers.', accessNotConfigured: 'Google Drive API is not enabled in this key\'s project.', SERVICE_DISABLED: 'Google Drive API is not enabled in this key\'s project.', notFound: 'File not found or not shared. Set sharing to “Anyone with the link – Viewer”.', rateLimitExceeded: 'Daily limit of this key is used up.', dailyLimitExceeded: 'Daily limit of this key is used up.', userRateLimitExceeded: 'Too many requests too fast.', forbidden: 'Not allowed — check sharing (Anyone with the link) and the key restrictions.', keyInvalid: 'This key is not valid.', API_KEY_INVALID: 'This key is not valid.' };
+  go.onclick = async () => {
+    const out = $('#dcOut'), id = driveId($('#dcUrl').value.trim());
+    if (!id) { out.textContent = 'This does not look like a Google Drive file link.'; return; }
+    const keys = [['Admin key', typeof DRIVE_API_KEY !== 'undefined' ? DRIVE_API_KEY : ''], ...DRIVE_READER_KEYS.map((k, i) => ['Reader key ' + (i + 1), k])].filter(x => x[1]);
+    out.textContent = 'Checking…'; go.disabled = true; let lines = [];
+    for (const [name, k] of keys) {
+      let line = name + ' (…' + k.slice(-4) + '): ';
+      try {
+        const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,mimeType,size&supportsAllDrives=true&key=${k}`);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { const e = (j.error && j.error.errors && j.error.errors[0]) || {}; const why = e.reason || (j.error && j.error.status) || r.status; line += '✗ ' + ((j.error && j.error.message) || r.status) + '\n      → ' + (HINT[why] || HINT[e.reason] || String(why)); }
+        else {
+          const rr = await fetch(driveReadUrl(id, k), { headers: { Range: 'bytes=0-1023' } }).catch(e => ({ ok: false, status: 'blocked (' + e.message + ')' }));
+          line += '✓ ' + j.name + ' · ' + j.mimeType + (j.size ? ' · ' + (j.size / 1048576).toFixed(1) + ' MB' : '') + (rr.ok ? ' · can be read in the site ✓' : '\n      ✗ file body cannot be read: ' + rr.status + (j.mimeType !== 'application/pdf' ? ' (not a PDF)' : ''));
+        }
+      } catch (e) { line += '✗ ' + e.message + '\n      → The browser could not reach Google (internet, or the key blocks this address).'; }
+      lines.push(line); out.textContent = lines.join('\n');
+    }
+    go.disabled = false;
+  };
 }

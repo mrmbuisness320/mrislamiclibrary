@@ -79,6 +79,7 @@ const Site = (() => {
 
 /* ---------- glass menu ---------- */
 const MENU = [
+  ['offline', 'download', 'Offline books', 'Books saved on this phone'],
   ['terms', 'file', 'Terms & Conditions', 'Rules for using the site and its books'],
   ['developer', 'code', 'Developer', 'Who built this library'],
   ['support', 'help', 'Support', 'Report a problem or ask for help'],
@@ -162,7 +163,7 @@ async function renderRequest() {
   $('#view').innerHTML = backHead('Request a PDF') + `<div class="card"><p class="muted">Cannot find a book in the library? Write its name and we will try to add it.</p></div>` + requestForm('request');
   bindRequest('request');
 }
-const PAGE_ROUTES = { terms: renderTerms, developer: renderDeveloper, contact: renderContact, support: renderSupport, request: renderRequest };
+const PAGE_ROUTES = { offline: () => renderOffline(), terms: renderTerms, developer: renderDeveloper, contact: renderContact, support: renderSupport, request: renderRequest };
 
 /* ---------- smart names for Drive folder import ---------- */
 const NameTools = (() => {
@@ -173,7 +174,7 @@ const NameTools = (() => {
   function clean(name, extra = []) {
     let s = String(name || '').replace(/\.(pdf|epub|txt)$/i, '').replace(/[০-৯]/g, d => BN.indexOf(d));
     const words = [...WORDS, ...extra.map(x => x.trim().toLowerCase()).filter(Boolean)];
-    s = s.replace(/https?:\/\/\S+/gi, ' ').replace(/\b[\w-]+\.(com|net|org|info|xyz|me|io|bd|co|in|app)\b/gi, ' ');
+    s = s.replace(/[\[({]\s*[\])}]/g, ' ').replace(/https?:\/\/\S+/gi, ' ').replace(/\b[\w-]+\.(com|net|org|info|xyz|me|io|bd|co|in|app)\b/gi, ' ');
     s = s.replace(/[\[({][^\])}]*[\])}]/g, m => words.some(w => m.toLowerCase().includes(w)) || /copy|\(\s*\d+\s*\)/i.test(m) ? ' ' : m);
     if (!/\s/.test(s)) s = s.replace(/[._]+/g, ' ');
     s = s.replace(/_+/g, ' ');

@@ -98,6 +98,7 @@ const I18N = (() => {
   });
   const PH = { 'Developed by MRM App Development': 'ডেভেলপড বাই MRM অ্যাপ ডেভেলপমেন্ট', 'https://facebook.com/…': 'https://facebook.com/…', 'https://t.me/… or @name': 'https://t.me/… বা @নাম', 'e.g. Hadith': 'যেমন: হাদীস', 'e.g. All volumes': 'যেমন: সব খণ্ড', 'Name | 12 | 50': 'নাম | ১২ | ৫০', 'https://…/book.pdf': 'https://…/book.pdf', 'Author name': 'লেখকের নাম', 'Seerah, Hadith, Fiqh…': 'সীরাত, হাদীস, ফিকহ…' };
   Object.assign(D, PH);
+  Object.assign(D, { 'Read offline': 'অফলাইনে পড়ুন', 'Saving…': 'সেভ হচ্ছে…', 'Saved offline ✓': 'অফলাইনে সেভ আছে ✓', 'Offline books': 'অফলাইন বই', 'Books saved on this phone': 'এই ফোনে সেভ করা বই', 'Remove': 'মুছুন', 'Remove this book from this phone?': 'এই বইটা ফোন থেকে মুছে ফেলবেন?', 'Removed from this phone': 'ফোন থেকে মুছে ফেলা হয়েছে', 'Saved — you can read it without internet ✓': 'সেভ হয়েছে — ইন্টারনেট ছাড়াই পড়তে পারবেন ✓', 'No saved books yet. Open a book and press “Read offline”.': 'এখনো কোনো বই সেভ করা নেই। বই খুলে “অফলাইনে পড়ুন” চাপুন।', 'Drive check': 'ড্রাইভ পরীক্ষা', 'Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.': 'গুগল ড্রাইভ ফাইলের লিঙ্ক দিয়ে “Check” চাপুন। প্রতিটা API চাবি পরীক্ষা হবে, আর কেন বই খুলছে না সেটা লিখে দেখাবে।', 'Check': 'পরীক্ষা করুন' });
   Object.assign(D, { 'Site texts': 'সাইটের লেখা', 'Hijri date shift (days)': 'হিজরি তারিখ সমন্বয় (দিন)' });
   Object.assign(D, { 'Prayer Times': 'নামাজের সময়সূচি', 'Qibla Compass': 'কিবলা কম্পাস', 'Quran': 'কুরআন', 'Al-Quran': 'আল-কুরআন', 'Salah Today': 'আজকের নামাজ', 'Find Makkah': 'মক্কার দিক', 'Browse Books': 'বই দেখুন', 'Quran · Prayer Times · Qibla · Books': 'কুরআন · নামাজের সময়সূচি · কিবলা · বই', "Jumu'ah": 'জুমা', 'Dhuhr': 'যোহর', 'Dhuhr time (your mosque, optional)': 'যোহরের সময় (আপনার মসজিদ, ঐচ্ছিক)', "Jumu'ah time (optional)": 'জুমার সময় (ঐচ্ছিক)' });
   Object.assign(D, {
@@ -109,6 +110,7 @@ const I18N = (() => {
     'Open your browser menu (⋮) and choose “Install app” or “Add to Home screen”.': 'ব্রাউজারের মেনু (⋮) খুলে “অ্যাপ ইনস্টল” বা “হোম স্ক্রিনে যোগ করুন” বেছে নিন।'
   });
   const PRE = [
+    ['Saving ', 'সেভ হচ্ছে '],
     ['Could not add the book: ', 'বইটি যোগ করা যায়নি: '], ['Could not create: ', 'তৈরি করা যায়নি: '], ['Could not delete: ', 'মোছা যায়নি: '], ['Could not load data', 'ডেটা লোড করা যায়নি'], ['Could not save: ', 'সংরক্ষণ করা যায়নি: '],
     ['Could not send: ', 'পাঠানো যায়নি: '], ['Could not save — run ', 'সংরক্ষণ করা যায়নি — আগে চালান '], ['Stopped: ', 'থেমে গেছে: '], ['Not available yet — run ', 'এখনো চালু হয়নি — Supabase-এ চালান '], ['Welcome back, ', 'স্বাগতম, '],
     ['Converting ', 'রূপান্তর হচ্ছে '], ['Done: ', 'শেষ: '], ['Removing a book', 'ড্রাইভে নেই এমন একটি বই সরানো হচ্ছে']
@@ -145,6 +147,7 @@ const I18N = (() => {
     } catch { /* table not ready */ }
   }
   function tr(raw) {
+    if (raw && /[\[(]\s*[\])]/.test(raw)) raw = raw.replace(/\s*[\[(]\s*[\])]/g, '');
     if (!raw || !/[A-Za-z0-9]/.test(raw)) return raw;
     const lead = raw.match(/^\s*/)[0], trail = raw.match(/\s*$/)[0]; let t = raw.trim(); if (!t) return raw;
     t = t.replace(/&amp;/g, '&');
