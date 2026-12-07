@@ -98,6 +98,7 @@ const I18N = (() => {
   });
   const PH = { 'Developed by MRM App Development': 'ডেভেলপড বাই MRM অ্যাপ ডেভেলপমেন্ট', 'https://facebook.com/…': 'https://facebook.com/…', 'https://t.me/… or @name': 'https://t.me/… বা @নাম', 'e.g. Hadith': 'যেমন: হাদীস', 'e.g. All volumes': 'যেমন: সব খণ্ড', 'Name | 12 | 50': 'নাম | ১২ | ৫০', 'https://…/book.pdf': 'https://…/book.pdf', 'Author name': 'লেখকের নাম', 'Seerah, Hadith, Fiqh…': 'সীরাত, হাদীস, ফিকহ…' };
   Object.assign(D, PH);
+  Object.assign(D, { 'Drive folders updated:': 'ড্রাইভ ফোল্ডার আপডেট হয়েছে:' });
   Object.assign(D, { 'Read offline': 'অফলাইনে পড়ুন', 'Saving…': 'সেভ হচ্ছে…', 'Saved offline ✓': 'অফলাইনে সেভ আছে ✓', 'Offline books': 'অফলাইন বই', 'Books saved on this phone': 'এই ফোনে সেভ করা বই', 'Remove': 'মুছুন', 'Remove this book from this phone?': 'এই বইটা ফোন থেকে মুছে ফেলবেন?', 'Removed from this phone': 'ফোন থেকে মুছে ফেলা হয়েছে', 'Saved — you can read it without internet ✓': 'সেভ হয়েছে — ইন্টারনেট ছাড়াই পড়তে পারবেন ✓', 'No saved books yet. Open a book and press “Read offline”.': 'এখনো কোনো বই সেভ করা নেই। বই খুলে “অফলাইনে পড়ুন” চাপুন।', 'Drive check': 'ড্রাইভ পরীক্ষা', 'Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.': 'গুগল ড্রাইভ ফাইলের লিঙ্ক দিয়ে “Check” চাপুন। প্রতিটা API চাবি পরীক্ষা হবে, আর কেন বই খুলছে না সেটা লিখে দেখাবে।', 'Check': 'পরীক্ষা করুন' });
   Object.assign(D, { 'Site texts': 'সাইটের লেখা', 'Hijri date shift (days)': 'হিজরি তারিখ সমন্বয় (দিন)' });
   Object.assign(D, { 'Prayer Times': 'নামাজের সময়সূচি', 'Qibla Compass': 'কিবলা কম্পাস', 'Quran': 'কুরআন', 'Al-Quran': 'আল-কুরআন', 'Salah Today': 'আজকের নামাজ', 'Find Makkah': 'মক্কার দিক', 'Browse Books': 'বই দেখুন', 'Quran · Prayer Times · Qibla · Books': 'কুরআন · নামাজের সময়সূচি · কিবলা · বই', "Jumu'ah": 'জুমা', 'Dhuhr': 'যোহর', 'Dhuhr time (your mosque, optional)': 'যোহরের সময় (আপনার মসজিদ, ঐচ্ছিক)', "Jumu'ah time (optional)": 'জুমার সময় (ঐচ্ছিক)' });
@@ -116,6 +117,8 @@ const I18N = (() => {
     ['Converting ', 'রূপান্তর হচ্ছে '], ['Done: ', 'শেষ: '], ['Removing a book', 'ড্রাইভে নেই এমন একটি বই সরানো হচ্ছে']
   ];
   const RX = [
+    [/^(\d+) new book covers made ✓$/, (m, n) => `${n}টি নতুন বইয়ের কভার তৈরি হয়েছে ✓`],
+    [/^Drive folders updated: (\d+) new, (\d+) removed ✓$/, (m, a, r) => `ড্রাইভ ফোল্ডার আপডেট হয়েছে: ${a}টি নতুন, ${r}টি মুছে গেছে ✓`],
     [/^(.*) · default city$/, (m, a) => a + ' · ডিফল্ট শহর'], [/^from North, clockwise · (.+) km to the Kaaba$/, (m, d) => `উত্তর থেকে ঘড়ির কাঁটার দিকে · কাবা ${d} কিমি দূরে`],
     [/^Location: (.*) \((.*)\) — default city\. Tap “Use my location” for accuracy\.$/, (m, n, c) => `লোকেশন: ${n} (${c}) — ডিফল্ট শহর। সঠিক ফলের জন্য “আমার লোকেশন ব্যবহার করুন” চাপুন।`],
     [/^Location: (.*) \((.*)\)$/, (m, n, c) => `লোকেশন: ${n} (${c})`], [/^(\d+) (Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/, (m, d, w) => `${d} ${({ Mon: 'সোম', Tue: 'মঙ্গল', Wed: 'বুধ', Thu: 'বৃহ', Fri: 'শুক্র', Sat: 'শনি', Sun: 'রবি' })[w]}`],

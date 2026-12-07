@@ -180,7 +180,7 @@ const NameTools = (() => {
     s = s.replace(/_+/g, ' ');
     for (const w of words) s = s.replace(rx(w), ' ');
     s = s.replace(/\b(copy|duplicate)( of)?\b/gi, ' ').replace(/\(\s*\d+\s*\)/g, ' ');
-    s = s.replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–—,:.]+|[\s\-–—,:.]+$/g, '').trim();
+    s = s.replace(/[\[({]\s*[\])}]/g, ' ').replace(/[|•·]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s\-–—,:.]+|[\s\-–—,:.]+$/g, '').trim();
     return s;
   }
   function parse(name, extra) {

@@ -166,6 +166,7 @@ async function renderAdmin() {
     <div class="card" id="driveCheck">
       <h3 class="card-title">${icon('book', 18)} Drive check</h3>
       <p class="muted small">Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.</p>
+      <p class="small muted" id="dcSrv" data-noi18n></p>
       <input id="dcUrl" placeholder="https://drive.google.com/file/d/…" autocomplete="off">
       <button class="btn btn-gold btn-block" id="dcGo" type="button">Check</button>
       <pre class="dc-out" id="dcOut" data-noi18n></pre>
@@ -450,6 +451,60 @@ async function importFolderSmart(fid, opt, say) {
 }
 window.driveSync = { driveList, folderIdOf };
 
+/* ---------- Saved Drive folders keep themselves up to date ----------
+   Whenever the developer opens the site, every folder imported before is checked: new PDFs are added with covers,
+   deleted ones disappear. No link and no button. */
+async function rememberFolder(fid, opts) {
+  try {
+    const { data } = await sb.from('site_settings').select('value').eq('key', 'folders').maybeSingle();
+    const v = (data && data.value) || {}; v[fid] = { author: opts.author || '', category: opts.category || '', words: opts.words || [] };
+    await sb.from('site_settings').upsert({ key: 'folders', value: v });
+  } catch { /* table not ready */ }
+}
+let autoSyncing = false;
+async function fixPendingCovers() {
+  try {
+    const { data } = await sb.from('books').select('id,title,author,file_url').is('cover_url', null).like('file_url', '%drive/v3/files/%').limit(30);
+    let n = 0;
+    for (const b of data || []) {
+      const id = fileIdOf(b.file_url); if (!id) continue;
+      let cover = null;
+      try { cover = await Promise.race([pdfCover({ url: driveFileUrl(id) }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+      if (!cover) cover = await generateCover(b.title, b.author);
+      const path = `covers/${uid()}.jpg`, url = await uploadTo(path, cover, 'image/jpeg');
+      await sb.from('books').update({ cover_url: url, cover_path: path, cover_size: cover.size, file_url: driveFileUrl(id) }).eq('id', b.id); n++;
+    }
+    if (n) { BOOKS = null; toast(`${n} new book covers made ✓`, 4000); if (/^#\/(library|admin|home)/.test(location.hash)) route(); }
+  } catch { /* ignore */ }
+}
+async function autoSyncFolders(force) {
+  if (autoSyncing || !sb || !isAdmin() || !driveKey()) return;
+  const last = +(sstore.get('folderSyncAt') || 0);
+  if (!force && Date.now() - last < 5 * 60 * 1000) return;   // at most every 5 minutes
+  autoSyncing = true; sstore.set('folderSyncAt', String(Date.now()));
+  try {
+    // 1) books the server added have no cover yet: make it from the first page (or design one)
+    await fixPendingCovers();
+    // 2) the server (supabase_update_v7.sql) normally keeps the folders in sync; do it here only if it has not run lately
+    try {
+      const { data: ss } = await sb.from('site_settings').select('value').eq('key', 'syncStatus');
+      const at = ss && ss[0] && ss[0].value && Date.parse(ss[0].value.at);
+      if (at && Date.now() - at < 3 * 3600 * 1000) { autoSyncing = false; return; }
+    } catch { /* continue with the browser sync */ }
+    let saved = {}; try { const { data } = await sb.from('site_settings').select('value').eq('key', 'folders'); saved = (data && data[0] && data[0].value) || {}; } catch { /* ignore */ }
+    const [{ data: al }, { data: bk }] = await Promise.all([sb.from('albums').select('drive_folder'), sb.from('books').select('drive_folder')]);
+    const ids = new Set(Object.keys(saved)); [...(al || []), ...(bk || [])].forEach(r => { if (r.drive_folder) ids.add(r.drive_folder); });
+    const words = String(store.get('nameWords') || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+    let added = 0, removed = 0;
+    for (const fid of ids) {
+      const o = saved[fid] || {};
+      try { const r = await importFolderSmart(fid, { author: o.author || '', category: o.category || '', words: o.words && o.words.length ? o.words : words }, () => {}); added += r.added; removed += r.removed; } catch { /* folder empty or not reachable: leave as is */ }
+    }
+    if (added || removed) { BOOKS = null; toast(`Drive folders updated: ${added} new, ${removed} removed ✓`, 5000); if (/^#\/(library|admin)/.test(location.hash)) route(); }
+  } finally { autoSyncing = false; }
+}
+
+
 async function adminImportFolder() {
   const st = $('#dfStatus'), go = $('#dfGo'); const say = t => { st.textContent = t; st.classList.remove('err-text'); };
   const fid = folderIdOf($('#dfUrl').value);
@@ -459,6 +514,7 @@ async function adminImportFolder() {
     const words = $('#dfWords').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean); store.set('nameWords', words.join(', '));
     say('Reading the folder…');
     const r = await importFolderSmart(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words }, say);
+    rememberFolder(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words });
     st.textContent = `Done: ${r.albumCount} albums + ${r.singles} single books (${r.total} files). New: ${r.added}, removed: ${r.removed}.`;
     toast('Folder imported ✓', 4000); BOOKS = null; renderAdmin();
   } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
@@ -738,6 +794,10 @@ function adminTexts() {
 
 function adminDriveCheck() {
   const go = $('#dcGo'); if (!go) return;
+  sb.from('site_settings').select('value').eq('key', 'syncStatus').then(({ data }) => {
+    const v = data && data[0] && data[0].value, el = $('#dcSrv'); if (!el) return;
+    el.textContent = v ? `সার্ভার সিঙ্ক: শেষবার ${new Date(v.at).toLocaleString('bn-BD')} — ${v.added}টি নতুন, ${v.removed}টি মুছেছে` + (v.errors && v.errors.length ? ' · সমস্যা: ' + v.errors.join('; ') : ' ✓') : 'সার্ভার সিঙ্ক: এখনো চালু হয়নি (SERVER_SETUP.md দেখুন)';
+  }, () => {});
   const HINT = { API_KEY_HTTP_REFERRER_BLOCKED: 'This key is restricted to another site address. Add your site (https://NAME.github.io/*) to its allowed referrers.', accessNotConfigured: 'Google Drive API is not enabled in this key\'s project.', SERVICE_DISABLED: 'Google Drive API is not enabled in this key\'s project.', notFound: 'File not found or not shared. Set sharing to “Anyone with the link – Viewer”.', rateLimitExceeded: 'Daily limit of this key is used up.', dailyLimitExceeded: 'Daily limit of this key is used up.', userRateLimitExceeded: 'Too many requests too fast.', forbidden: 'Not allowed — check sharing (Anyone with the link) and the key restrictions.', keyInvalid: 'This key is not valid.', API_KEY_INVALID: 'This key is not valid.' };
   go.onclick = async () => {
     const out = $('#dcOut'), id = driveId($('#dcUrl').value.trim());
