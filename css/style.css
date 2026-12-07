@@ -452,3 +452,15 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 
 .tx-q { width: 100%; margin: 6px 0 10px; }
 .tx-row { margin-bottom: 8px; } .tx-k { font-size: .72rem; color: #8a8466; word-break: break-word; }
+
+/* Google Drive reader: full width and tall */
+.drive-wrap { width: 100%; }
+.drive-frame { display: block; width: 100%; height: calc(100vh - 240px); min-height: 480px; border: 0; border-radius: 14px; background: #fff; }
+
+.off-btn { width: auto !important; padding: 0 12px; gap: 6px; font-size: .78rem; font-weight: 600; color: var(--g8, #1f5d3a); }
+.off-btn.on { color: #b8902f; }
+.off-btn:disabled { opacity: .7; }
+.off-row { display: flex; align-items: center; gap: 10px; }
+.off-row .a-mid { flex: 1; text-decoration: none; color: inherit; }
+.dc-out { white-space: pre-wrap; word-break: break-word; font-size: .78rem; background: #faf6e6; border-radius: 10px; padding: 10px; margin-top: 10px; min-height: 0; }
+.dc-out:empty { display: none; }
