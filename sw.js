@@ -1,5 +1,5 @@
 /* Service worker — makes the site installable and lets it work offline */
-const VERSION = 'mrm-islamic-v17';
+const VERSION = 'mrm-islamic-v18';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.json',
   'js/config.js', 'js/util.js', 'js/drivekey.js', 'js/prayer.js', 'js/alerts.js', 'js/pages.js', 'js/i18n.js', 'js/scene.js', 'js/scene3d.js', 'js/photo.js', 'images/hero.jpg', 'images/hero-rise.jpg', 'images/hero-set.jpg', 'images/hero-night.jpg', 'images/hero-lights.png', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
