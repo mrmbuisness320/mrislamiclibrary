@@ -163,6 +163,12 @@ async function renderAdmin() {
       <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
     </div>
 
+    <div class="card" id="shrinkCard">
+      <h3 class="card-title">${icon('refresh', 18)} Shrink covers</h3>
+      <p class="muted small">Makes covers you added earlier much smaller (same look, fewer megabytes). New covers are shrunk automatically.</p>
+      <button class="btn btn-gold btn-block" id="shGo" type="button">Shrink all covers now</button><p class="small muted" id="shStatus"></p>
+    </div>
+
     <div class="card" id="driveCheck">
       <h3 class="card-title">${icon('book', 18)} Drive check</h3>
       <p class="muted small">Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.</p>
@@ -309,7 +315,7 @@ async function renderAdmin() {
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck();
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -703,7 +709,7 @@ function openEdit(book) {
     try {
       const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General', album_id: $('#eAlbum').value || null, volume: +$('#eVol').value || null };
       const f = $('#eCover').files[0]; let blob = null, type = 'image/jpeg';
-      if (f) { blob = f; type = f.type || 'image/jpeg'; } else if ($('#eRegen').checked) blob = await generateCover(patch.title, patch.author);
+      if (f) { $('#eStatus').textContent = 'Making the cover smaller…'; blob = await shrinkImage(f); type = blob.type || 'image/jpeg'; } else if ($('#eRegen').checked) blob = await generateCover(patch.title, patch.author);
       if (blob) {
         const p = `covers/${uid()}.${type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg'}`;
         patch.cover_url = await uploadTo(p, blob, type); patch.cover_path = p; patch.cover_size = blob.size;
@@ -747,7 +753,7 @@ async function adminDelete(book) {
 /* The admin sections are shown as a list of buttons; only the tapped one opens. */
 function adminAccordion() {
   const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
-  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
@@ -817,6 +823,31 @@ function adminDriveCheck() {
       } catch (e) { line += '✗ ' + e.message + '\n      → The browser could not reach Google (internet, or the key blocks this address).'; }
       lines.push(line); out.textContent = lines.join('\n');
     }
+    go.disabled = false;
+  };
+}
+
+async function adminShrinkCovers() {
+  const go = $('#shGo'); if (!go) return;
+  go.onclick = async () => {
+    const st = $('#shStatus'); go.disabled = true; st.classList.remove('err-text');
+    try {
+      const { data, error } = await sb.from('books').select('id,cover_url,cover_path,cover_size').not('cover_path', 'is', null).gt('cover_size', 120000);
+      if (error) throw error;
+      let done = 0, saved = 0;
+      for (const [i, b] of (data || []).entries()) {
+        st.textContent = `Cover ${i + 1} of ${data.length}…`;
+        try {
+          const blob = await (await fetch(b.cover_url)).blob(), small = await shrinkImage(blob);
+          if (small === blob || small.size >= b.cover_size * 0.8) continue;
+          const path = `covers/${uid()}.jpg`, url = await uploadTo(path, small, 'image/jpeg');
+          const { error: ue } = await sb.from('books').update({ cover_url: url, cover_path: path, cover_size: small.size }).eq('id', b.id); if (ue) throw ue;
+          try { await bucket().remove([b.cover_path]); } catch { /* ignore */ }
+          done++; saved += b.cover_size - small.size;
+        } catch { /* skip this one */ }
+      }
+      st.textContent = `Done: ${done} covers shrunk, ${(saved / 1048576).toFixed(1)} MB saved.`; BOOKS = null;
+    } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
     go.disabled = false;
   };
 }
