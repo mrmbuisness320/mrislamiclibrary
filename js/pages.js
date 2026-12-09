@@ -194,6 +194,27 @@ const NameTools = (() => {
       const l = s.match(/^(\d{1,3})\s*(?:ম|য়|র্থ|ষ্ঠ|র)?\s*(?:খণ্ড|খন্ড|ভলিউম|পর্ব|ভাগ)\s*[-–—:]?\s*(.+)$/);
       if (l) { vol = +l[1]; base = l[2].trim(); }
     }
+    // "(1st volume)" / "1st volume 1" leftovers right before the number: take the volume phrase out too
+    if (vol !== null) {
+      const again = base.match(/[\s\-–—,:|]*[\[(]?\s*(?:(?:খণ্ড|খন্ড|ভলিউম|পর্ব|ভাগ|part|vol(?:ume)?)\.?\s*[-:#]?\s*(\d{1,3})|(\d{1,3})\s*(?:ম|য়|র্থ|ষ্ঠ|র|th|st|nd|rd)?\s*(?:খণ্ড|খন্ড|ভলিউম|পর্ব|ভাগ|part|vol(?:ume)?))\s*[\])]?\s*$/i);
+      if (again) { vol = +(again[1] || again[2]); base = base.slice(0, again.index).replace(/[\s\-–—,:|]+$/g, '').trim(); }
+      base = base.replace(/\s+\d{1,3}\s*(?:ম|য়|র্থ|ষ্ঠ|র|th|st|nd|rd)$/i, '').trim();
+    }
+    if (vol === null) {   // the number can sit anywhere: "(1st volume)", "1. Name", "Name 1 - Author"
+      const re = /(?:(?:খণ্ড|খন্ড|ভলিউম|পর্ব|ভাগ|part|vol(?:ume)?)\.?\s*[-:#]?\s*(\d{1,2})|(\d{1,2})\s*(?:ম|য়|র্থ|ষ্ঠ|র|th|st|nd|rd)?\s*[-]?\s*(?:খণ্ড|খন্ড|ভলিউম|পর্ব|ভাগ|part|vol(?:ume)?))(?![\d])/gi;
+      const all = [...s.matchAll(re)];
+      let hit = all.length ? all[0] : null, v = hit ? +(hit[1] || hit[2]) : null, from = hit ? hit.index : -1, len = hit ? hit[0].length : 0;
+      if (!hit) {
+        const lead = s.match(/^(\d{1,2})\s*[.)\-–—]\s*(.+)$/);
+        if (lead) { vol = +lead[1]; base = lead[2].trim(); }
+        else { const nums = [...s.matchAll(/(?:^|[\s\-–—,:|(\[])(\d{1,2})(?=$|[\s\-–—,:|)\]])/g)]; if (nums.length === 1) { v = +nums[0][1]; from = nums[0].index; len = nums[0][0].length; } }
+      }
+      if (v !== null && from >= 0) {
+        const left = s.slice(0, from).replace(/[\[(\s\-–—,:|]+$/g, ''), right = s.slice(from + len).replace(/^[\])\s\-–—,:|]+/g, '');
+        const b = (left + (left && right ? ' - ' : '') + right).replace(/[\[({]\s*[\])}]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (b) { vol = v; base = b; }
+      }
+    }
     if (!base) { base = full; vol = null; }
     return { title: full, base, vol, key: base.toLowerCase().replace(/[\s\-–—_.,:|()]+/g, '') };
   }
