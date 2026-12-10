@@ -79,6 +79,7 @@ const Site = (() => {
 
 /* ---------- glass menu ---------- */
 const MENU = [
+  ['ai', 'search', 'এআই সহকারী', 'বই, প্রশ্ন ও স্বপ্নের ইঙ্গিত'],
   ['orders', 'file', 'আমার অর্ডার', 'ডাউনলোডের পেমেন্ট ও অবস্থা'],
   ['offline', 'download', 'Offline books', 'Books saved on this phone'],
   ['terms', 'file', 'Terms & Conditions', 'Rules for using the site and its books'],
@@ -164,7 +165,7 @@ async function renderRequest() {
   $('#view').innerHTML = backHead('Request a PDF') + `<div class="card"><p class="muted">Cannot find a book in the library? Write its name and we will try to add it.</p></div>` + requestForm('request');
   bindRequest('request');
 }
-const PAGE_ROUTES = { orders: () => renderOrders(), offline: () => renderOffline(), terms: renderTerms, developer: renderDeveloper, contact: renderContact, support: renderSupport, request: renderRequest };
+const PAGE_ROUTES = { ai: () => renderAI(), orders: () => renderOrders(), offline: () => renderOffline(), terms: renderTerms, developer: renderDeveloper, contact: renderContact, support: renderSupport, request: renderRequest };
 
 /* ---------- smart names for Drive folder import ---------- */
 const NameTools = (() => {

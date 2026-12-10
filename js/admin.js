@@ -181,6 +181,8 @@ async function renderAdmin() {
     <div class="card"><h3 class="card-title">${icon('download', 18)} অর্ডার</h3><div id="ordAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
     <div class="card"><h3 class="card-title">${icon('database', 18)} পেমেন্ট মাধ্যম</h3><div id="pmAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
 
+    <div class="card"><h3 class="card-title">${icon('search', 18)} এআই সহকারী</h3><p class="muted small">বইয়ের নাম, ক্যাটাগরি, অ্যালবাম ও দাম ঠিক করতে এআই প্রস্তাব দেবে; আপনি ক্লিকে অনুমোদন দেবেন।</p><a class="btn btn-green btn-block" href="#/ai">সহকারী খুলুন</a></div>
+
     <div class="card" id="textsAdmin">
       <h3 class="card-title">${icon('edit', 18)} Site texts</h3>
       <p class="muted small">Change any word or sentence of the site. Search, type the new text and press Save. Everyone sees it. Empty = original text.</p>
@@ -214,7 +216,7 @@ async function renderAdmin() {
     <div class="card">
       <h3 class="card-title">${icon('books', 18)} Albums <small class="muted">(a series, e.g. “Hadith books” or “Prophets”)</small></h3>
       ${albums.length ? albums.map(a => `<div class="vrow urow"><span class="vt">${esc(a.title)}</span><span class="muted small">${books.filter(b => b.album_id === a.id).length} books</span>
-        <button class="icon-btn" data-al="ren" data-id="${esc(a.id)}" aria-label="Rename">${icon('edit', 16)}</button><button class="icon-btn danger" data-al="del" data-id="${esc(a.id)}" aria-label="Delete album">${icon('trash', 16)}</button></div>`).join('') : '<p class="muted small">No albums yet. Create the first one below. <b>If this shows an error, run <code>supabase_update_v3.sql</code> once.</b></p>'}
+        <button class="btn btn-sm btn-gold" data-al="price" data-id="${esc(a.id)}" type="button">${+a.price > 0 ? '৳' + a.price : '৳ দাম'}</button><button class="icon-btn" data-al="ren" data-id="${esc(a.id)}" aria-label="Rename">${icon('edit', 16)}</button><button class="icon-btn danger" data-al="del" data-id="${esc(a.id)}" aria-label="Delete album">${icon('trash', 16)}</button></div>`).join('') : '<p class="muted small">No albums yet. Create the first one below. <b>If this shows an error, run <code>supabase_update_v3.sql</code> once.</b></p>'}
       <div class="two"><label class="field"><span>New album name</span><input id="alTitle" placeholder="e.g. Hadith"></label>
         <label class="field"><span>Short note (optional)</span><input id="alDesc" placeholder="e.g. All volumes"></label></div>
       <button class="btn btn-gold btn-block" id="alGo" type="button">${icon('plus', 18)} Create album</button>
@@ -281,7 +283,10 @@ async function renderAdmin() {
       ${books.length ? `<div class="bulk"><label class="toggle"><input type="checkbox" id="bkAll"><i></i><span>Select all</span></label>
         <select id="bkAlbum"><option value="">Select by album…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
         <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button>
-        <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button></div>` : ''}
+        <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button>
+        <select id="bkMoveTo"><option value="">অ্যালবামে ঢোকাতে বেছে নিন…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
+        <button class="btn btn-sm btn-green" id="bkMove" type="button" disabled>অ্যালবামে ঢোকান</button>
+        <button class="btn btn-sm" id="bkOut" type="button" disabled>অ্যালবাম থেকে বের করুন</button></div>` : ''}
       ${books.length ? books.map(b => `<div class="mrow" data-id="${esc(b.id)}">
         <label class="m-chk"><input type="checkbox" class="bk-sel" value="${esc(b.id)}" aria-label="Select"></label>
         <div class="m-cover"><div class="cover">${coverHtml(b)}</div></div>
@@ -327,16 +332,27 @@ async function renderAdmin() {
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
     const a = albums.find(x => String(x.id) === b.dataset.id); if (!a) return;
-    if (b.dataset.al === 'ren') { const t = prompt('Album name', a.title); if (!t || !t.trim()) return; const { error } = await sb.from('albums').update({ title: t.trim() }).eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else renderAdmin(); }
+    if (b.dataset.al === 'price') { const v = prompt('“' + a.title + '” — পুরো অ্যালবাম ডাউনলোডের মূল্য (৳), ০ = বন্ধ:', a.price || '0'); if (v === null) return; const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; } const { error } = await sb.from('albums').update({ price: p }).eq('id', a.id); if (error) toast(friendlyErr(error) + ' — supabase_update_v9.sql চালিয়েছেন?', 5000); else { toast('দাম সেট হয়েছে ✓'); ALBUMS = null; renderAdmin(); } }
+    else if (b.dataset.al === 'ren') { const t = prompt('Album name', a.title); if (!t || !t.trim()) return; const { error } = await sb.from('albums').update({ title: t.trim() }).eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else renderAdmin(); }
     else if (confirm(`Delete the album “${a.title}”?\n\nThe books inside are kept — they just leave the album.`)) { const { error } = await sb.from('albums').delete().eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else { toast('Album deleted'); renderAdmin(); } }
   });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
   const sels = () => $$('.bk-sel'), chosen = () => sels().filter(c => c.checked);
-  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; } };
+  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkMove').disabled = !n; $('#bkOut').disabled = !n; } };
   if ($('#bkAll')) {
     $('#bkAll').onchange = e => { sels().forEach(c => { c.checked = e.target.checked; }); upd(); };
     $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
     $('#bkDel').onclick = () => adminDeleteMany(chosen().map(c => c.value));
+    const moveBooks = async (albumId) => {
+      const ids = chosen().map(c => c.value); const patch = { album_id: albumId };
+      if (albumId) { const mx = Math.max(0, ...books.filter(b => String(b.album_id) === String(albumId)).map(b => +b.volume || 0)); const noVol = ids.filter(i => !(books.find(b => String(b.id) === i) || {}).volume);
+        if (noVol.length) { /* give volume numbers in the order the books were picked, only to books that have none */ let n = mx; for (const i of noVol) { n++; await sb.from('books').update({ album_id: albumId, volume: n }).eq('id', i); } }
+        const withVol = ids.filter(i => !noVol.includes(i)); if (withVol.length) { const { error } = await sb.from('books').update(patch).in('id', withVol); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
+      } else { const { error } = await sb.from('books').update({ album_id: null }).in('id', ids); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
+      toast(albumId ? 'অ্যালবামে ঢুকেছে ✓' : 'অ্যালবাম থেকে বেরিয়েছে ✓'); BOOKS = null; renderAdmin();
+    };
+    $('#bkMove').onclick = () => { const a = $('#bkMoveTo').value; if (!a) { toast('আগে অ্যালবাম বেছে নিন'); return; } moveBooks(a); };
+    $('#bkOut').onclick = () => { if (confirm('নির্বাচিত বইগুলো অ্যালবাম থেকে বের করবেন? (বই মুছবে না)')) moveBooks(null); };
     $('#bkPrice').onclick = async () => {
       const v = prompt('নির্বাচিত ' + chosen().length + 'টি বইয়ের ডাউনলোড মূল্য (৳) — ০ দিলে ডাউনলোড বন্ধ:', '50'); if (v === null) return;
       const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; }
@@ -766,7 +782,7 @@ async function adminDelete(book) {
 /* The admin sections are shown as a list of buttons; only the tapped one opens. */
 function adminAccordion() {
   const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
-  const ORDER = ['অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
