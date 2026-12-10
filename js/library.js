@@ -138,9 +138,11 @@ async function renderReader(id) {
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
       ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
+    ${typeof Pay !== 'undefined' && Pay.buttonHtml(book) ? `<div class="dl-row">${Pay.buttonHtml(book)}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
   bindOffline(book);
+  if (typeof Pay !== 'undefined') Pay.bindButton(book);
   try {
     const did = driveApiId(book.file_url) || driveId(book.file_url), hasKey = typeof driveReadKeys === 'function' && driveReadKeys().length;
     if ((book.file_type === 'drive' || book.file_type === 'pdf') && did && (hasKey || await offlineHas(book.id))) {   // Drive books are read inside the site; the key with room left is used
