@@ -1,0 +1,880 @@
+/* Developer admin panel: stats, add books (link or file), covers, edit, delete */
+const ADMIN = { mode: 'upload' };
+
+/* ---------- helpers ---------- */
+const extOf = s => { const m = String(s).split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i); return m ? m[1].toLowerCase() : ''; };
+function typeFromName(name, fallback) {
+  const e = extOf(name);
+  if (e === 'pdf') return 'pdf';
+  if (e === 'txt' || e === 'md') return 'txt';
+  if (e === 'epub' || e === 'doc' || e === 'docx') return 'file';
+  return fallback;
+}
+const MIME = { pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', file: 'application/octet-stream' };
+const safeName = n => n.normalize('NFKD').replace(/[^\w.\-]+/g, '_').replace(/_+/g, '_').slice(-80);
+const titleFromName = n => decodeURIComponent(n.replace(/\.[a-z0-9]+$/i, '')).replace(/[_\-+]+/g, ' ').replace(/\s+/g, ' ').trim();
+function titleFromUrl(u) {
+  try {
+    const x = new URL(u); const last = decodeURIComponent(x.pathname.split('/').filter(Boolean).pop() || '');
+    return titleFromName(last) || x.hostname.replace(/^www\./, '');
+  } catch { return 'Untitled book'; }
+}
+const bucket = () => sb.storage.from(CONFIG.STORAGE_BUCKET);
+async function uploadTo(path, blob, type) {
+  const { error } = await bucket().upload(path, blob, { contentType: type || 'application/octet-stream', cacheControl: '31536000', upsert: false });
+  if (error) throw error;
+  return bucket().getPublicUrl(path).data.publicUrl;
+}
+
+/* ---------- cover generation ---------- */
+function star8(ctx, cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = Math.PI * i / 8 - Math.PI / 2, rr = i % 2 ? r * 0.62 : r;
+    const x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+}
+function wrapLines(ctx, text, maxW) {
+  const words = text.split(/\s+/).filter(Boolean), lines = []; let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+async function generateCover(title, author) {
+  title = String(title || '').replace(/\s*[\[(]\s*[\])]/g, '').trim(); if (/[\u0980-\u09FF]/.test(title)) title = title.replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+  const W = 600, H = 840, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  try { await Promise.all([document.fonts.load('700 54px "Cormorant Garamond"'), document.fonts.load('700 54px "Noto Serif Bengali"', title), document.fonts.load('600 28px "Poppins"')]); } catch { /* ignore */ }
+  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0f7a55'); g.addColorStop(1, '#063d2a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(230,198,90,.16)'; ctx.lineWidth = 1.5;
+  for (let y = 40; y < H; y += 80) for (let x = ((y / 80) % 2) * 40 + 40; x < W; x += 80) { star8(ctx, x, y, 24); ctx.stroke(); }
+  ctx.strokeStyle = '#e6c65a'; ctx.lineWidth = 7; ctx.strokeRect(26, 26, W - 52, H - 52);
+  ctx.lineWidth = 2; ctx.strokeRect(44, 44, W - 88, H - 88);
+  ctx.fillStyle = 'rgba(6,61,42,.88)'; ctx.fillRect(70, 190, W - 140, 400);
+  ctx.strokeStyle = '#e6c65a'; ctx.lineWidth = 1.5; ctx.strokeRect(70, 190, W - 140, 400);
+  const sg = ctx.createLinearGradient(0, 90, 0, 170); sg.addColorStop(0, '#f6ecc4'); sg.addColorStop(1, '#c9a227');
+  ctx.fillStyle = sg; star8(ctx, W / 2, 128, 46); ctx.fill();
+  ctx.fillStyle = '#063d2a'; star8(ctx, W / 2, 128, 18); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#f6ecc4';
+  const fam = '"Cormorant Garamond","Noto Serif Bengali",serif';
+  let size = 58, lines;
+  do { ctx.font = `700 ${size}px ${fam}`; lines = wrapLines(ctx, title, W - 190); size -= 3; }
+  while ((lines.length > 6 || lines.length * size * 1.25 > 330) && size > 22);
+  const lh = (size + 3) * 1.22, y0 = 390 - (lines.length - 1) * lh / 2;
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
+  ctx.fillStyle = '#e6c65a'; ctx.fillRect(W / 2 - 60, 620, 120, 3);
+  ctx.font = `600 28px "Poppins","Noto Sans Bengali",sans-serif`; ctx.fillStyle = '#ffffff';
+  if (author) wrapLines(ctx, author, W - 140).slice(0, 2).forEach((l, i) => ctx.fillText(l, W / 2, 675 + i * 36));
+  ctx.font = '500 20px "Poppins",sans-serif'; ctx.fillStyle = '#e6c65a'; ctx.fillText('MRM ISLAMIC LIBRARY', W / 2, H - 72);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+}
+async function pdfCover(source) {
+  if (!window.pdfjsLib) throw new Error('pdf.js missing');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const pdf = await pdfjsLib.getDocument(source).promise;
+  const pg = await pdf.getPage(1), base = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 520 / base.width });
+  const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+  try { pdf.destroy(); } catch { /* ignore */ }
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+}
+
+/* shrink a picture: keeps the look, cuts the megabytes */
+async function shrinkImage(file, maxW = 560, q = 0.8) {
+  try {
+    const bmp = await createImageBitmap(file); const k = Math.min(1, maxW / bmp.width);
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    return b && b.size < file.size ? b : file;
+  } catch { return file; }
+}
+
+/* ---------- panel ---------- */
+async function renderAdmin() {
+  const v = $('#view');
+  if (!sb) { v.innerHTML = pageHead('Admin') + notConnectedBlock(); return; }
+  if (!isAdmin()) {
+    v.innerHTML = pageHead('Admin panel') + `<div class="card notice center"><h3>Developer access only</h3>
+      <p>Please sign in with the developer account.</p><button class="btn btn-gold" id="goLogin">${icon('shield', 16)} Sign in</button></div>`;
+    $('#goLogin').onclick = () => showLogin(); return;
+  }
+  v.innerHTML = pageHead('Admin panel', 'Signed in as ' + SESSION.user.email) + loadingBlock('Loading dashboard…');
+  let books, albums = [], views = 0, users = null, recent = [];
+  try {
+    books = await loadBooks(true); albums = await loadAlbums(true);
+    const r = await sb.from('site_stats').select('total_views').eq('id', 1).maybeSingle();
+    views = r.data ? Number(r.data.total_views) || 0 : 0;
+    try {
+      const c = await sb.from('profiles').select('id', { count: 'exact', head: true });
+      if (!c.error) users = c.count;
+      const u = await sb.from('profiles').select('email,created_at').order('created_at', { ascending: false }).limit(8);
+      if (!u.error) recent = u.data || [];
+    } catch { /* profiles table not created yet */ }
+  } catch (e) { v.innerHTML = pageHead('Admin panel') + errorBlock('Could not load data', friendlyErr(e)); return; }
+
+  const limit = CONFIG.STORAGE_LIMIT_GB * 1024 ** 3;
+  const used = books.reduce((s, b) => s + (Number(b.file_size) || 0) + (Number(b.cover_size) || 0), 0);
+  const free = Math.max(0, limit - used), pct = Math.min(100, used / limit * 100);
+  const bookViews = books.reduce((s, b) => s + (Number(b.views) || 0), 0);
+  const ranked = [...books].sort((a, b) => (b.views || 0) - (a.views || 0));
+  const maxV = Math.max(1, ...ranked.map(b => b.views || 0));
+  const cats = [...new Set(books.map(b => b.category || 'General'))];
+
+  v.innerHTML = pageHead('Admin panel', 'Signed in as ' + SESSION.user.email, `<button class="btn btn-ghost btn-sm" id="aOut2">${icon('logout', 16)} Sign out</button>`) + `
+    <div class="stat-grid">
+      <div class="stat"><span class="st-ic">${icon('database', 20)}</span><b>${fmtBytes(used)}</b><small>Storage used</small></div>
+      <div class="stat"><span class="st-ic">${icon('database', 20)}</span><b>${fmtBytes(free)}</b><small>Storage free</small></div>
+      <div class="stat"><span class="st-ic">${icon('eye', 20)}</span><b>${fmtNum(views)}</b><small>Website visits</small></div>
+      <div class="stat"><span class="st-ic">${icon('user', 20)}</span><b>${users === null ? '—' : fmtNum(users)}</b><small>Registered users</small></div>
+      <div class="stat"><span class="st-ic">${icon('books', 20)}</span><b>${fmtNum(books.length)}</b><small>Books</small></div>
+      <div class="stat"><span class="st-ic">${icon('chart', 20)}</span><b>${fmtNum(bookViews)}</b><small>Book reads</small></div>
+    </div>
+    <div class="card">
+      <div class="bar-head"><strong>Storage</strong><span>${(used / 1024 ** 3).toFixed(2)} GB of ${CONFIG.STORAGE_LIMIT_GB} GB (${pct.toFixed(1)}%)</span></div>
+      <div class="progress ${pct > 85 ? 'warn' : ''}"><i style="width:${pct}%"></i></div>
+      <p class="muted small">Calculated from the files you uploaded here. Change the limit in <code>js/config.js</code> if you upgrade your Supabase plan. Books added only by link use no storage.</p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">Fix old Google Drive books</h3>
+      <p class="muted small">Books added earlier by Drive link show “Open link”. This converts them so they are read inside the site, and makes their cover from the first page.</p>
+      <button class="btn btn-gold btn-block" id="dvFix" type="button">Convert Drive books now</button><p class="small muted" id="dvStatus"></p>
+    </div>
+
+    <div class="card" id="siteAdmin">
+      <h3 class="card-title">Site info, contact &amp; terms</h3>
+      <p class="muted small">Shown on the Developer, Contact, Support and Terms pages. Empty fields are hidden.</p>
+      <label class="field"><span>Developer line</span><input id="sdName" placeholder="Developed by MRM App Development"></label>
+      <div class="two"><label class="field"><span>Developer e-mail</span><input id="sdEmail" type="email"></label><label class="field"><span>Developer phone</span><input id="sdPhone"></label></div>
+      <label class="field"><span>Developer Facebook page link</span><input id="sdFb" placeholder="https://facebook.com/…"></label>
+      <div class="two"><label class="field"><span>Website Telegram link</span><input id="scTg" placeholder="https://t.me/… or @name"></label><label class="field"><span>Website contact e-mail</span><input id="scMail" type="email"></label></div>
+      <label class="field"><span>Website Facebook link (optional)</span><input id="scFb"></label>
+      <div class="two"><label class="field"><span>Dhuhr time (your mosque, optional)</span><input id="stDhuhr" type="time"></label><label class="field"><span>Jumu'ah time (optional)</span><input id="stJum" type="time"></label></div>
+      <label class="field"><span>Hijri date shift (days)</span><input id="stHij" type="number" min="-2" max="2" step="1" placeholder="0"></label>
+      <label class="field"><span>Terms &amp; Conditions text <small class="muted">(empty = built-in text)</small></span><textarea id="stTerms" rows="6"></textarea></label>
+      <button class="btn btn-gold btn-block" id="siteSave" type="button">Save site info</button>
+    </div>
+
+    <div class="card" id="shrinkCard">
+      <h3 class="card-title">${icon('refresh', 18)} Shrink covers</h3>
+      <p class="muted small">Makes covers you added earlier much smaller (same look, fewer megabytes). New covers are shrunk automatically.</p>
+      <button class="btn btn-gold btn-block" id="shGo" type="button">Shrink all covers now</button><p class="small muted" id="shStatus"></p>
+    </div>
+
+    <div class="card" id="driveCheck">
+      <h3 class="card-title">${icon('book', 18)} Drive check</h3>
+      <p class="muted small">Paste a Google Drive file link and press Check. It tests every API key and tells you exactly why a book does not open.</p>
+      <p class="small muted" id="dcSrv" data-noi18n></p>
+      <input id="dcUrl" placeholder="https://drive.google.com/file/d/…" autocomplete="off">
+      <button class="btn btn-gold btn-block" id="dcGo" type="button">Check</button>
+      <pre class="dc-out" id="dcOut" data-noi18n></pre>
+    </div>
+
+    <div class="card"><h3 class="card-title">${icon('download', 18)} অর্ডার</h3><div id="ordAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
+    <div class="card"><h3 class="card-title">${icon('database', 18)} পেমেন্ট মাধ্যম</h3><div id="pmAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
+
+    <div class="card" id="textsAdmin">
+      <h3 class="card-title">${icon('edit', 18)} Site texts</h3>
+      <p class="muted small">Change any word or sentence of the site. Search, type the new text and press Save. Everyone sees it. Empty = original text.</p>
+      <input id="txQ" class="tx-q" placeholder="Search a word…" autocomplete="off">
+      <div id="txList"></div>
+      <button class="btn btn-gold btn-block" id="txSave" type="button">Save texts</button><p class="small muted" id="txStatus"></p>
+    </div>
+
+    <div class="card" id="inbox">
+      <h3 class="card-title">Requests &amp; support messages</h3>
+      <div id="inboxList"><p class="muted small">Loading…</p></div>
+    </div>
+
+    <div class="card" id="rmAdmin">
+      <h3 class="card-title">Ramadan mode</h3>
+      <label class="toggle"><input type="checkbox" id="rmOn"><i></i><span>Ramadan mode on (Sehri alarm + Sehri/Iftar times for everyone)</span></label>
+      <div class="row2"><label class="field"><span>First day (optional)</span><input type="date" id="rmStart"></label>
+        <label class="field"><span>Last day (optional)</span><input type="date" id="rmEnd"></label></div>
+      <label class="field"><span>Sehri alarm: minutes before Fajr</span><input type="number" id="rmMin" min="5" max="120"></label>
+      <button class="btn btn-gold" id="rmSave">Save Ramadan settings</button>
+      <p class="muted small">Needs <code>supabase_update_v4.sql</code> run once. With dates set, the alarm runs automatically only from the first to the last day.</p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('user', 18)} Recent sign-ups</h3>
+      ${users === null ? '<p class="muted small">Run <code>supabase_update_v2.sql</code> in Supabase to see registered users here.</p>'
+        : recent.length ? recent.map(u => `<div class="vrow urow"><span class="vt">${esc(u.email)}</span><span class="muted small">${esc(new Date(u.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</span></div>`).join('')
+        : '<p class="muted small">No users yet.</p>'}
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('books', 18)} Albums <small class="muted">(a series, e.g. “Hadith books” or “Prophets”)</small></h3>
+      ${albums.length ? albums.map(a => `<div class="vrow urow"><span class="vt">${esc(a.title)}</span><span class="muted small">${books.filter(b => b.album_id === a.id).length} books</span>
+        <button class="btn btn-sm btn-gold" data-al="price" data-id="${esc(a.id)}" type="button">${+a.price > 0 ? '৳' + a.price : '৳ দাম'}</button><button class="icon-btn" data-al="ren" data-id="${esc(a.id)}" aria-label="Rename">${icon('edit', 16)}</button><button class="icon-btn danger" data-al="del" data-id="${esc(a.id)}" aria-label="Delete album">${icon('trash', 16)}</button></div>`).join('') : '<p class="muted small">No albums yet. Create the first one below. <b>If this shows an error, run <code>supabase_update_v3.sql</code> once.</b></p>'}
+      <div class="two"><label class="field"><span>New album name</span><input id="alTitle" placeholder="e.g. Hadith"></label>
+        <label class="field"><span>Short note (optional)</span><input id="alDesc" placeholder="e.g. All volumes"></label></div>
+      <button class="btn btn-gold btn-block" id="alGo" type="button">${icon('plus', 18)} Create album</button>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('books', 18)} Album from a Google Drive folder</h3>
+      <p class="muted small">Put all volumes (PDF) of a book in one Drive folder, set the folder to “Anyone with the link – Viewer”, paste the link here. Files with the same name (Part 1, Part 2 …) become one album; different names become separate books. Website names and “copy” are cut from the names; the cover is the first page. People read it inside the site.</p>
+      <label class="field"><span>Drive folder link</span><input id="dfUrl" placeholder="https://drive.google.com/drive/folders/…"></label>
+      <div class="two"><label class="field"><span>Category</span><input id="dfCat" placeholder="e.g. Hadith"></label>
+        <label class="field"><span>Author (optional)</span><input id="dfAuthor"></label></div>
+      <label class="field"><span>প্রতিটি বইয়ের ডাউনলোড মূল্য (৳)</span><input id="dfPrice" type="number" min="0" value="0"></label>
+      <label class="field"><span>Words to cut from file names <small class="muted">(website names, watermarks — comma separated)</small></span><textarea id="dfWords" rows="2" placeholder="e.g. boimate.com, mysite, scanned by xyz"></textarea></label>
+      <button class="btn btn-gold btn-block" id="dfGo" type="button">${icon('plus', 18)} Import folder</button>
+      <p class="small muted" id="dfStatus"></p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('book', 18)} Split one PDF into sections</h3>
+      <p class="muted small">Make separate entries (e.g. one per prophet) from a single PDF — no extra storage used. Each line: <b>Name | first page | last page</b>.</p>
+      <label class="field"><span>Book (PDF)</span><select id="secParent">${books.filter(b => b.file_type === 'pdf' && !b.page_from).map(b => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}</select></label>
+      <div class="two"><label class="field"><span>Put into album</span><select id="secAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+        <label class="field"><span>Category</span><input id="secCat" value="Prophets"></label></div>
+      <div class="seg"><button type="button" class="seg-b" data-pre="1">Prophets · Part 1</button><button type="button" class="seg-b" data-pre="2">Prophets · Part 2</button></div>
+      <label class="field"><span>Sections</span><textarea id="secLines" rows="8" placeholder="Name | 12 | 50"></textarea></label>
+      <button class="btn btn-green btn-block" id="secGo" type="button">${icon('plus', 18)} Create sections</button>
+      <p class="muted small" id="secStatus" role="status"></p>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('plus', 18)} Add a book</h3>
+      <div class="seg"><button class="seg-b ${ADMIN.mode === 'upload' ? 'on' : ''}" data-m="upload">${icon('upload', 16)} Upload file</button>
+        <button class="seg-b ${ADMIN.mode === 'link' ? 'on' : ''}" data-m="link">${icon('link', 16)} From link</button></div>
+      <form id="addForm" autocomplete="off">
+        <div id="srcUpload" ${ADMIN.mode === 'upload' ? '' : 'hidden'}>
+          <label class="field"><span>PDF or text file</span><input type="file" id="fFile" accept=".pdf,.txt,.md,.epub,.doc,.docx,application/pdf,text/plain"></label>
+        </div>
+        <div id="srcLink" ${ADMIN.mode === 'link' ? '' : 'hidden'}>
+          <label class="field"><span>Book link <small class="muted">(Google Drive “Anyone with the link” works too)</small></span><input type="url" id="fUrl" placeholder="https://…/book.pdf"></label>
+          <label class="check"><input type="checkbox" id="fCopy"> <span>Save a copy in my storage <small class="muted">(only works if the other website allows copying)</small></span></label>
+        </div>
+        <label class="field"><span>Title <small class="muted">(leave empty to detect automatically)</small></span><input type="text" id="fTitle" placeholder="e.g. Bangla Behesti Zewar — Part 1"></label>
+        <div class="two">
+          <label class="field"><span>Author</span><input type="text" id="fAuthor" placeholder="Author name"></label>
+          <label class="field"><span>Category</span><input type="text" id="fCat" list="catList" placeholder="Seerah, Hadith, Fiqh…" value="General"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
+        </div>
+        <div class="two"><label class="field"><span>Album <small class="muted">(optional)</small></span><select id="fAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+          <label class="field"><span>Volume no. <small class="muted">(optional)</small></span><input type="number" id="fVol" min="1" placeholder="1"></label></div>
+        <label class="field"><span>ডাউনলোড মূল্য (৳) <small class="muted">(০ = ডাউনলোড বন্ধ)</small></span><input type="number" id="fPrice" min="0" step="1" value="0"></label>
+        <label class="field"><span>Cover photo <small class="muted">(optional — made automatically if empty)</small></span><input type="file" id="fCover" accept="image/*"></label>
+        <button class="btn btn-green btn-block" id="fGo" type="submit">${icon('plus', 18)} Add book</button>
+        <p class="muted small" id="fStatus" role="status"></p>
+      </form>
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('chart', 18)} Views per book</h3>
+      ${ranked.length ? ranked.map(b => `<div class="vrow"><span class="vt">${esc(b.title)}</span>
+        <span class="vbar"><i style="width:${(b.views || 0) / maxV * 100}%"></i></span><b>${fmtNum(b.views)}</b></div>`).join('') : '<p class="muted">No books yet.</p>'}
+    </div>
+
+    <div class="card">
+      <h3 class="card-title">${icon('books', 18)} Manage books <small class="muted">(${books.length})</small></h3>
+      ${books.length ? `<div class="bulk"><label class="toggle"><input type="checkbox" id="bkAll"><i></i><span>Select all</span></label>
+        <select id="bkAlbum"><option value="">Select by album…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
+        <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button>
+        <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button>
+        <select id="bkMoveTo"><option value="">অ্যালবামে ঢোকাতে বেছে নিন…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
+        <button class="btn btn-sm btn-green" id="bkMove" type="button" disabled>অ্যালবামে ঢোকান</button>
+        <button class="btn btn-sm" id="bkOut" type="button" disabled>অ্যালবাম থেকে বের করুন</button></div>` : ''}
+      ${books.length ? books.map(b => `<div class="mrow" data-id="${esc(b.id)}">
+        <label class="m-chk"><input type="checkbox" class="bk-sel" value="${esc(b.id)}" aria-label="Select"></label>
+        <div class="m-cover"><div class="cover">${coverHtml(b)}</div></div>
+        <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')}</small>
+          <small>${esc((b.file_type || '').toUpperCase())}${b.page_from ? ' · pages ' + b.page_from + '–' + b.page_to : ''}${b.album_id && albums.find(a => a.id === b.album_id) ? ' · ' + esc(albums.find(a => a.id === b.album_id).title) : ''} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views · ${+b.price > 0 ? '৳' + b.price : 'ডাউনলোড বন্ধ'}</small></div>
+        <div class="m-act"><button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit', 18)}</button>
+          <button class="icon-btn danger" data-act="del" aria-label="Delete">${icon('trash', 18)}</button></div></div>`).join('') : '<p class="muted">No books yet.</p>'}
+    </div>
+
+    <dialog id="editDlg"><form method="dialog" id="editForm" class="dlg">
+      <h3>Edit book</h3>
+      <label class="field"><span>Title</span><input id="eTitle" required></label>
+      <div class="two"><label class="field"><span>Author</span><input id="eAuthor"></label>
+        <label class="field"><span>Category</span><input id="eCat" list="catList"></label></div>
+      <div class="two"><label class="field"><span>Album</span><select id="eAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
+        <label class="field"><span>Volume no.</span><input type="number" id="eVol" min="1"></label></div>
+      <label class="field"><span>ডাউনলোড মূল্য (৳) <small class="muted">(০ = বন্ধ)</small></span><input type="number" id="ePrice" min="0"></label>
+      <label class="field"><span>Replace cover photo</span><input type="file" id="eCover" accept="image/*"></label>
+      <label class="check"><input type="checkbox" id="eRegen"> <span>Generate a new automatic cover</span></label>
+      <label class="check"><input type="checkbox" id="eReset"> <span>Reset view counter to 0</span></label>
+      <p class="muted small" id="eStatus"></p>
+      <div class="dlg-act"><button class="btn btn-ghost" value="cancel" id="eCancel" type="button">Cancel</button>
+        <button class="btn btn-green" id="eSave" type="submit">Save</button></div>
+    </form></dialog>`;
+
+  adminAccordion();
+  $('#aOut2').onclick = doSignOut;
+  (async () => {
+    await Alerts.loadSettings(); const r = Alerts.ramadan;
+    $('#rmOn').checked = !!r.on; $('#rmStart').value = r.start || ''; $('#rmEnd').value = r.end || ''; $('#rmMin').value = r.alarmMin || 40;
+    $('#rmSave').onclick = async () => {
+      try { await Alerts.saveSettings({ on: $('#rmOn').checked, start: $('#rmStart').value, end: $('#rmEnd').value, alarmMin: +$('#rmMin').value || 40 }); toast('Ramadan settings saved ✓'); }
+      catch (e) { toast('Could not save — run supabase_update_v4.sql first. ' + friendlyErr(e), 6000); }
+    };
+  })();
+  $$('.seg-b').forEach(b => b.onclick = () => { ADMIN.mode = b.dataset.m; $$('.seg-b').forEach(x => x.classList.toggle('on', x === b)); $('#srcUpload').hidden = ADMIN.mode !== 'upload'; $('#srcLink').hidden = ADMIN.mode !== 'link'; });
+  $('#alGo').onclick = adminCreateAlbum;
+  $('#dfGo').onclick = adminImportFolder;
+  $('#dvFix').onclick = adminFixDriveBooks;
+  $('#dfWords').value = store.get('nameWords') || '';
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); }
+  $('#secGo').onclick = adminCreateSections;
+  $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
+  $$('[data-al]').forEach(b => b.onclick = async () => {
+    const a = albums.find(x => String(x.id) === b.dataset.id); if (!a) return;
+    if (b.dataset.al === 'price') { const v = prompt('“' + a.title + '” — পুরো অ্যালবাম ডাউনলোডের মূল্য (৳), ০ = বন্ধ:', a.price || '0'); if (v === null) return; const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; } const { error } = await sb.from('albums').update({ price: p }).eq('id', a.id); if (error) toast(friendlyErr(error) + ' — supabase_update_v9.sql চালিয়েছেন?', 5000); else { toast('দাম সেট হয়েছে ✓'); ALBUMS = null; renderAdmin(); } }
+    else if (b.dataset.al === 'ren') { const t = prompt('Album name', a.title); if (!t || !t.trim()) return; const { error } = await sb.from('albums').update({ title: t.trim() }).eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else renderAdmin(); }
+    else if (confirm(`Delete the album “${a.title}”?\n\nThe books inside are kept — they just leave the album.`)) { const { error } = await sb.from('albums').delete().eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else { toast('Album deleted'); renderAdmin(); } }
+  });
+  $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
+  const sels = () => $$('.bk-sel'), chosen = () => sels().filter(c => c.checked);
+  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkMove').disabled = !n; $('#bkOut').disabled = !n; } };
+  if ($('#bkAll')) {
+    $('#bkAll').onchange = e => { sels().forEach(c => { c.checked = e.target.checked; }); upd(); };
+    $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
+    $('#bkDel').onclick = () => adminDeleteMany(chosen().map(c => c.value));
+    const moveBooks = async (albumId) => {
+      const ids = chosen().map(c => c.value); const patch = { album_id: albumId };
+      if (albumId) { const mx = Math.max(0, ...books.filter(b => String(b.album_id) === String(albumId)).map(b => +b.volume || 0)); const noVol = ids.filter(i => !(books.find(b => String(b.id) === i) || {}).volume);
+        if (noVol.length) { /* give volume numbers in the order the books were picked, only to books that have none */ let n = mx; for (const i of noVol) { n++; await sb.from('books').update({ album_id: albumId, volume: n }).eq('id', i); } }
+        const withVol = ids.filter(i => !noVol.includes(i)); if (withVol.length) { const { error } = await sb.from('books').update(patch).in('id', withVol); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
+      } else { const { error } = await sb.from('books').update({ album_id: null }).in('id', ids); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
+      toast(albumId ? 'অ্যালবামে ঢুকেছে ✓' : 'অ্যালবাম থেকে বেরিয়েছে ✓'); BOOKS = null; renderAdmin();
+    };
+    $('#bkMove').onclick = () => { const a = $('#bkMoveTo').value; if (!a) { toast('আগে অ্যালবাম বেছে নিন'); return; } moveBooks(a); };
+    $('#bkOut').onclick = () => { if (confirm('নির্বাচিত বইগুলো অ্যালবাম থেকে বের করবেন? (বই মুছবে না)')) moveBooks(null); };
+    $('#bkPrice').onclick = async () => {
+      const v = prompt('নির্বাচিত ' + chosen().length + 'টি বইয়ের ডাউনলোড মূল্য (৳) — ০ দিলে ডাউনলোড বন্ধ:', '50'); if (v === null) return;
+      const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; }
+      const { error } = await sb.from('books').update({ price: p }).in('id', chosen().map(c => c.value));
+      toast(error ? 'হয়নি: ' + friendlyErr(error) : 'দাম বসানো হয়েছে ✓'); if (!error) { BOOKS = null; renderAdmin(); }
+    };
+  }
+  $('#view').addEventListener('change', e => { if (e.target.classList.contains('bk-sel')) upd(); });
+  $('#view').onclick = async e => {
+    const btn = e.target.closest('[data-act]'); if (!btn) return;
+    const row = btn.closest('.mrow'); const book = books.find(b => String(b.id) === row.dataset.id);
+    if (btn.dataset.act === 'edit') openEdit(book); else await adminDelete(book);
+  };
+}
+
+
+/* Prophet chapters of "Nobider Kahini" (Dr. Asadullah Al-Ghalib) — page numbers = PDF page numbers */
+const PROPHET_PRESETS = {
+  1: `হযরত আদম (আঃ) | 12 | 50
+হযরত নূহ (আঃ) | 51 | 72
+হযরত ইদরীস (আঃ) | 73 | 75
+হযরত হূদ (আঃ) | 76 | 90
+হযরত ছালেহ (আঃ) | 91 | 104
+হযরত ইবরাহীম (আঃ) | 105 | 151
+হযরত লূত (আঃ) | 152 | 162
+হযরত ইসমাঈল (আঃ) | 163 | 168
+হযরত ইসহাক (আঃ) | 169 | 169
+হযরত ইয়াকূব (আঃ) | 170 | 173
+হযরত ইউসুফ (আঃ) | 174 | 252
+হযরত আইয়ূব (আঃ) | 253 | 261
+হযরত শু‘আইব (আঃ) | 262 | 273`,
+  2: `হযরত মূসা ও হারূণ (আঃ) | 9 | 111
+হযরত ইউনুস (আঃ) | 112 | 118
+হযরত দাঊদ (আঃ) | 119 | 137
+হযরত সুলায়মান (আঃ) | 138 | 164
+হযরত ইলিয়াস (আঃ) | 165 | 170
+হযরত আল-ইয়াসা‘ (আঃ) | 171 | 171
+হযরত যুল-কিফল (আঃ) | 172 | 177
+হযরত যাকারিয়া ও ইয়াহইয়া (আঃ) | 178 | 184
+হযরত ঈসা (আঃ) | 185 | 210`
+};
+
+async function adminCreateAlbum() {
+  const t = $('#alTitle').value.trim(); if (!t) { toast('Type an album name first'); return; }
+  const { error } = await sb.from('albums').insert({ title: t, description: $('#alDesc').value.trim(), sort: albums.length });
+  if (error) { toast('Could not create: ' + friendlyErr(error), 5000); return; }
+  toast('Album created ✓'); renderAdmin();
+}
+
+const driveKey = () => (typeof DRIVE_API_KEY !== 'undefined' && DRIVE_API_KEY) || CONFIG.DRIVE_API_KEY || '';
+const driveFileUrl = id => `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true&key=${driveKey()}`;
+async function driveApi(path, params) {
+  const q = new URLSearchParams({ ...params, supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', key: driveKey() });
+  const r = await fetch(`https://www.googleapis.com/drive/v3/${path}?${q}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Google Drive said HTTP ' + r.status));
+  return j;
+}
+const natKey = n => { const m = String(n).match(/\d+/g); return m ? +m[m.length - 1] : 1e9; };
+
+const folderIdOf = u => { const m = String(u).match(/folders\/([\w-]{10,})/) || String(u).match(/[?&]id=([\w-]{10,})/); return m ? m[1] : null; };
+const fileIdOf = u => { const m = String(u || '').match(/drive\/v3\/files\/([\w-]+)/); return m ? m[1] : null; };
+async function driveList(folderId) {
+  const out = []; let tok = '';
+  do {
+    const j = await driveApi('files', { q: `'${folderId}' in parents and trashed=false and mimeType='application/pdf'`, fields: 'nextPageToken,files(id,name)', pageSize: '200', ...(tok ? { pageToken: tok } : {}) });
+    out.push(...(j.files || [])); tok = j.nextPageToken || '';
+  } while (tok);
+  return out.sort((a, b) => natKey(a.name) - natKey(b.name) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+/* Folder → smart import: same base name (Part 1, Part 2 …) = one album, different names = separate books */
+async function importFolderSmart(fid, opt, say) {
+  const extra = opt.words || [];
+  const files = await driveList(fid);
+  if (!files.length) throw new Error('No PDF files found in that folder. Check it is shared as “Anyone with the link”.');
+  // clean names, drop duplicate copies
+  const seen = new Set(), items = [];
+  for (const f of files) {
+    const p = NameTools.parse(f.name, extra), id = p.key + '|' + (p.vol ?? '');
+    if (seen.has(id)) continue; seen.add(id); items.push({ f, ...p });
+  }
+  const groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+  const live = new Set(items.map(i => i.f.id));
+  const { data: albs } = await sb.from('albums').select('*'); const albums = albs || [];
+  const { data: allBooks, error: be } = await sb.from('books').select('*').like('file_url', '%drive/v3/files/%'); if (be) throw be;
+  const byFile = new Map(); let removed = 0, added = 0;
+  const myAlbum = a => a.drive_folder === fid;
+  for (const b of allBooks || []) {
+    const id = fileIdOf(b.file_url); if (!id) continue;
+    const mine = b.drive_folder === fid || albums.some(a => myAlbum(a) && a.id === b.album_id);
+    if (mine && !live.has(id)) {                       // file was deleted from Drive → remove from site
+      await sb.from('books').delete().eq('id', b.id); removed++;
+      if (b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+    } else byFile.set(id, b);
+  }
+  let n = 0, total = items.length, albumCount = 0, singles = 0;
+  for (const [, g] of groups) {
+    g.sort((x, y) => (x.vol ?? 1e9) - (y.vol ?? 1e9) || x.title.localeCompare(y.title, undefined, { numeric: true }));
+    let album = null;
+    if (g.length >= 2) {
+      const t = g[0].base;
+      album = albums.find(a => myAlbum(a) && a.title === t) || albums.find(a => a.title === t && !a.drive_folder);
+      if (album && !album.drive_folder) { await sb.from('albums').update({ drive_folder: fid }).eq('id', album.id); album.drive_folder = fid; }
+      if (!album) { const { data, error } = await sb.from('albums').insert({ title: t, description: '', sort: 99, drive_folder: fid }).select().single(); if (error) throw error; album = data; albums.push(album); }
+      albumCount++;
+    } else singles++;
+    for (const [i, it] of g.entries()) {
+      n++; const old = byFile.get(it.f.id), vol = album ? (it.vol ?? i + 1) : null, aid = album ? album.id : null;
+      if (old) {
+        const upd = {}; if (old.title !== it.title) upd.title = it.title; if (old.volume !== vol) upd.volume = vol; if ((old.album_id || null) !== aid) upd.album_id = aid; if (old.drive_folder !== fid) upd.drive_folder = fid;
+        if (Object.keys(upd).length) await sb.from('books').update(upd).eq('id', old.id);
+        continue;
+      }
+      say(`Book ${n} of ${total}: making the cover…`);
+      const url = driveFileUrl(it.f.id); let cover = null;
+      try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+      if (!cover) cover = await generateCover(it.title, opt.author || '');
+      const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
+      const { error } = await sb.from('books').insert({ title: it.title, author: opt.author || '', category: opt.category || 'General', file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: aid, volume: vol, drive_folder: fid, price: +opt.price || 0 });
+      if (error) throw error; added++;
+    }
+  }
+  // tidy: albums of this folder that are now empty are removed; others get a fresh count
+  const { data: left } = await sb.from('books').select('album_id');
+  const cnt = {}; (left || []).forEach(b => { if (b.album_id) cnt[b.album_id] = (cnt[b.album_id] || 0) + 1; });
+  for (const a of albums.filter(myAlbum)) {
+    if (!cnt[a.id]) await sb.from('albums').delete().eq('id', a.id);
+    else await sb.from('albums').update({ description: cnt[a.id] + (cnt[a.id] === 1 ? ' volume' : ' volumes') }).eq('id', a.id);
+  }
+  return { albumCount, singles, added, removed, total };
+}
+window.driveSync = { driveList, folderIdOf };
+
+/* ---------- Saved Drive folders keep themselves up to date ----------
+   Whenever the developer opens the site, every folder imported before is checked: new PDFs are added with covers,
+   deleted ones disappear. No link and no button. */
+async function rememberFolder(fid, opts) {
+  try {
+    const { data } = await sb.from('site_settings').select('value').eq('key', 'folders').maybeSingle();
+    const v = (data && data.value) || {}; v[fid] = { author: opts.author || '', category: opts.category || '', words: opts.words || [], price: +opts.price || 0 };
+    await sb.from('site_settings').upsert({ key: 'folders', value: v });
+  } catch { /* table not ready */ }
+}
+let autoSyncing = false;
+async function fixPendingCovers() {
+  try {
+    const { data } = await sb.from('books').select('id,title,author,file_url').is('cover_url', null).like('file_url', '%drive/v3/files/%').limit(30);
+    let n = 0;
+    for (const b of data || []) {
+      const id = fileIdOf(b.file_url); if (!id) continue;
+      let cover = null;
+      try { cover = await Promise.race([pdfCover({ url: driveFileUrl(id) }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+      if (!cover) cover = await generateCover(b.title, b.author);
+      const path = `covers/${uid()}.jpg`, url = await uploadTo(path, cover, 'image/jpeg');
+      await sb.from('books').update({ cover_url: url, cover_path: path, cover_size: cover.size, file_url: driveFileUrl(id) }).eq('id', b.id); n++;
+    }
+    if (n) { BOOKS = null; toast(`${n} new book covers made ✓`, 4000); if (/^#\/(library|admin|home)/.test(location.hash)) route(); }
+  } catch { /* ignore */ }
+}
+async function autoSyncFolders(force) {
+  if (autoSyncing || !sb || !isAdmin() || !driveKey()) return;
+  const last = +(sstore.get('folderSyncAt') || 0);
+  if (!force && Date.now() - last < 5 * 60 * 1000) return;   // at most every 5 minutes
+  autoSyncing = true; sstore.set('folderSyncAt', String(Date.now()));
+  try {
+    // 1) books the server added have no cover yet: make it from the first page (or design one)
+    await fixPendingCovers();
+    // 2) the server (supabase_update_v7.sql) normally keeps the folders in sync; do it here only if it has not run lately
+    try {
+      const { data: ss } = await sb.from('site_settings').select('value').eq('key', 'syncStatus');
+      const at = ss && ss[0] && ss[0].value && Date.parse(ss[0].value.at);
+      if (at && Date.now() - at < 3 * 3600 * 1000) { autoSyncing = false; return; }
+    } catch { /* continue with the browser sync */ }
+    let saved = {}; try { const { data } = await sb.from('site_settings').select('value').eq('key', 'folders'); saved = (data && data[0] && data[0].value) || {}; } catch { /* ignore */ }
+    const [{ data: al }, { data: bk }] = await Promise.all([sb.from('albums').select('drive_folder'), sb.from('books').select('drive_folder')]);
+    const ids = new Set(Object.keys(saved)); [...(al || []), ...(bk || [])].forEach(r => { if (r.drive_folder) ids.add(r.drive_folder); });
+    const words = String(store.get('nameWords') || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean);
+    let added = 0, removed = 0;
+    for (const fid of ids) {
+      const o = saved[fid] || {};
+      try { const r = await importFolderSmart(fid, { author: o.author || '', category: o.category || '', words: o.words && o.words.length ? o.words : words, price: +o.price || 0 }, () => {}); added += r.added; removed += r.removed; } catch { /* folder empty or not reachable: leave as is */ }
+    }
+    if (added || removed) { BOOKS = null; toast(`Drive folders updated: ${added} new, ${removed} removed ✓`, 5000); if (/^#\/(library|admin)/.test(location.hash)) route(); }
+  } finally { autoSyncing = false; }
+}
+
+
+async function adminImportFolder() {
+  const st = $('#dfStatus'), go = $('#dfGo'); const say = t => { st.textContent = t; st.classList.remove('err-text'); };
+  const fid = folderIdOf($('#dfUrl').value);
+  if (!fid) { st.textContent = 'Paste the folder link (it contains /folders/…).'; return; }
+  go.disabled = true;
+  try {
+    const words = $('#dfWords').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean); store.set('nameWords', words.join(', '));
+    say('Reading the folder…');
+    const r = await importFolderSmart(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words, price: +$('#dfPrice').value || 0 }, say);
+    rememberFolder(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words, price: +$('#dfPrice').value || 0 });
+    st.textContent = `Done: ${r.albumCount} albums + ${r.singles} single books (${r.total} files). New: ${r.added}, removed: ${r.removed}.`;
+    toast('Folder imported ✓', 4000); BOOKS = null; renderAdmin();
+  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+  go.disabled = false;
+}
+
+async function adminSiteInfo() {
+  await Site.load(); const d = Site.dev, c = Site.contact;
+  $('#sdName').value = d.name || ''; $('#sdEmail').value = d.email || ''; $('#sdPhone').value = d.phone || ''; $('#sdFb').value = d.facebook || '';
+  $('#scTg').value = c.telegram || ''; $('#scMail').value = c.email || ''; $('#scFb').value = c.facebook || ''; $('#stTerms').value = Site.terms || ''; $('#stDhuhr').value = (Site.times || {}).dhuhr || ''; $('#stJum').value = (Site.times || {}).jumuah || ''; $('#stHij').value = (Site.times || {}).hijriAdj || '';
+  $('#siteSave').onclick = async () => {
+    Site.dev = { name: $('#sdName').value.trim(), email: $('#sdEmail').value.trim(), phone: $('#sdPhone').value.trim(), facebook: $('#sdFb').value.trim() };
+    Site.contact = { telegram: $('#scTg').value.trim(), email: $('#scMail').value.trim(), facebook: $('#scFb').value.trim() };
+    Site.terms = $('#stTerms').value.trim(); Site.times = { dhuhr: $('#stDhuhr').value, jumuah: $('#stJum').value, hijriAdj: Math.max(-2, Math.min(2, parseInt($('#stHij').value, 10) || 0)) };
+    try { await Site.save(); toast('Site info saved ✓'); } catch (e) { toast('Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e), 6000); }
+  };
+}
+async function adminInbox() {
+  const box = $('#inboxList'); if (!box) return;
+  try {
+    const { data, error } = await sb.from('book_requests').select('*').order('created_at', { ascending: false }).limit(100); if (error) throw error;
+    if (!data.length) { box.innerHTML = '<p class="muted small">No requests yet.</p>'; return; }
+    box.innerHTML = data.map(r => `<div class="req ${r.done ? 'done' : ''}" data-id="${esc(r.id)}">
+      <div><b>${r.kind === 'support' ? 'Support' : 'Book request'}</b> · <small class="muted">${esc(new Date(r.created_at).toLocaleString())}</small></div>
+      ${r.kind === 'support' ? '' : `<div class="req-t">${esc(r.title)}${r.author ? ' — ' + esc(r.author) : ''}</div>`}
+      ${r.message ? `<div class="req-m">${esc(r.message)}</div>` : ''}
+      <small class="muted">${esc([r.user_email, r.contact].filter(Boolean).join(' · ') || 'no contact given')}</small>
+      <div class="req-a"><button class="btn btn-sm" data-rq="done">${r.done ? 'Undo' : 'Mark done'}</button><button class="btn btn-sm danger-btn" data-rq="del">Delete</button></div></div>`).join('');
+    box.onclick = async e => {
+      const b = e.target.closest('[data-rq]'); if (!b) return; const row = b.closest('.req'), id = row.dataset.id;
+      try {
+        if (b.dataset.rq === 'del') { if (!confirm('Delete this message?')) return; await sb.from('book_requests').delete().eq('id', id); }
+        else await sb.from('book_requests').update({ done: !row.classList.contains('done') }).eq('id', id);
+        adminInbox();
+      } catch (err) { toast(friendlyErr(err)); }
+    };
+  } catch (e) { box.innerHTML = '<p class="muted small">Not available yet — run supabase_update_v6.sql in Supabase. (' + esc(friendlyErr(e)) + ')</p>'; }
+}
+
+async function adminFixDriveBooks() {
+  const st = $('#dvStatus'), go = $('#dvFix'); st.classList.remove('err-text');
+  go.disabled = true;
+  try {
+    // 0) names with empty "[ ]" — tidy the title and rebuild the cover (first page, or an automatic design)
+    const { data: allBooks } = await sb.from('books').select('*');
+    const bad = (allBooks || []).filter(b => /[\[(]\s*[\])]/.test(b.title || ''));
+    for (const [i, b] of bad.entries()) {
+      st.textContent = `Tidying names ${i + 1} of ${bad.length}…`;
+      try {
+        const title = b.title.replace(/\s*[\[(]\s*[\])]/g, '').trim() || b.title;
+        const did = driveId(b.file_url); let cover = null;
+        const src = did && driveKey() ? driveFileUrl(did) : (b.file_type === 'pdf' && b.file_url) || null;
+        if (src) { try { cover = await Promise.race([pdfCover({ url: src }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; } }
+        if (!cover) cover = await generateCover(title, b.author);
+        const path = `covers/${uid()}.jpg`, upd = { title, cover_url: await uploadTo(path, cover, 'image/jpeg'), cover_path: path, cover_size: cover.size };
+        const { error: te } = await sb.from('books').update(upd).eq('id', b.id); if (te) throw te;
+        if (b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+      } catch { /* keep going */ }
+    }
+    const { data, error } = await sb.from('books').select('*').eq('file_type', 'drive');
+    if (error) throw error;
+    if (!data.length) { st.textContent = bad.length ? `Done: ${bad.length} names tidied.` : 'No old Drive books found — nothing to convert.'; go.disabled = false; return; }
+    let ok = 0, skipped = 0;
+    for (const [i, b] of data.entries()) {
+      const id = driveId(b.file_url); st.textContent = `Converting ${i + 1} of ${data.length}: ${b.title}…`;
+      const autoCover = async () => { if (b.cover_path) return; try { const c = await generateCover(b.title, b.author); const path = `covers/${uid()}.jpg`; const u = await uploadTo(path, c, 'image/jpeg'); await sb.from('books').update({ cover_url: u, cover_path: path, cover_size: c.size }).eq('id', b.id); } catch { /* ignore */ } };
+      if (!id) { skipped++; continue; }
+      try {
+        const meta = await driveApi('files/' + id, { fields: 'mimeType' });
+        if (meta.mimeType !== 'application/pdf') { await autoCover(); skipped++; continue; }
+        const url = driveFileUrl(id); let cover = null;
+        try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
+        const upd = { file_url: url, file_type: 'pdf' };
+        if (!cover && !b.cover_path) cover = await generateCover(b.title, b.author);
+        if (cover) { const path = `covers/${uid()}.jpg`; upd.cover_url = await uploadTo(path, cover, 'image/jpeg'); upd.cover_path = path; upd.cover_size = cover.size; }
+        const { error: ue } = await sb.from('books').update(upd).eq('id', b.id); if (ue) throw ue;
+        if (cover && b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
+        ok++;
+      } catch { await autoCover(); skipped++; }
+    }
+    st.textContent = `Done: ${ok} converted, ${skipped} skipped (not a shared PDF)` + (bad.length ? `, ${bad.length} names tidied.` : '.'); BOOKS = null; toast('Drive books converted ✓');
+  } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+  go.disabled = false;
+}
+
+async function adminCreateSections() {
+  const st = $('#secStatus'); const say = t => { st.textContent = t; };
+  const parent = BOOKS.find(b => String(b.id) === $('#secParent').value);
+  if (!parent) { say('Choose the book (PDF) first.'); return; }
+  if (parent.file_type !== 'pdf') { say('Sections only work with PDF books that are uploaded or linked as a direct PDF (not Google Drive links).'); return; }
+  const rows = $('#secLines').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => l.split('|').map(x => x.trim()));
+  const bad = rows.find(r => r.length < 3 || !(+r[1] > 0) || !(+r[2] >= +r[1]));
+  if (!rows.length || bad) { say('Each line must look like:  Name | first page | last page' + (bad ? '   — check: ' + bad.join(' | ') : '')); return; }
+  const album_id = $('#secAlbum').value || null;
+  $('#secGo').disabled = true;
+  try {
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      say(`Making ${i + 1} of ${rows.length}: ${r[0]}…`);
+      const cover = await generateCover(r[0], parent.author || '');
+      const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
+      const { error } = await sb.from('books').insert({ title: r[0], author: parent.author || '', category: $('#secCat').value.trim() || parent.category || 'General',
+        file_url: parent.file_url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size,
+        album_id, volume: i + 1, price: +parent.price || 0, page_from: +r[1], page_to: +r[2] });
+      if (error) throw error; n++;
+    }
+    toast(n + ' sections created ✓'); BOOKS = null; renderAdmin();
+  } catch (e) { say('Stopped: ' + friendlyErr(e)); }
+  $('#secGo').disabled = false;
+}
+
+async function adminAddBook() {
+  const st = $('#fStatus'), go = $('#fGo'); const say = t => { st.textContent = t; };
+  go.disabled = true; st.classList.remove('err-text');
+  const uploaded = [];
+  try {
+    let title = $('#fTitle').value.trim(), author = $('#fAuthor').value.trim(), category = $('#fCat').value.trim() || 'General';
+    let file_url, file_path = null, file_type, file_size = 0, driveCover = null, coverBlob = null, coverType = 'image/jpeg';
+    if (ADMIN.mode === 'upload') {
+      const f = $('#fFile').files[0]; if (!f) throw new Error('Please choose a file first.');
+      file_type = typeFromName(f.name, 'file'); if (!title) title = titleFromName(f.name);
+      say('Uploading file… (large PDFs can take a while)');
+      file_path = `files/${uid()}-${safeName(f.name)}`;
+      file_url = await uploadTo(file_path, f, f.type || MIME[file_type]); uploaded.push(file_path); file_size = f.size;
+      if (file_type === 'pdf' && !$('#fCover').files[0]) { say('Making cover from the first page…'); try { coverBlob = await pdfCover({ data: new Uint8Array(await f.arrayBuffer()) }); } catch { coverBlob = null; } }
+    } else {
+      const url = $('#fUrl').value.trim();
+      if (!/^https?:\/\//i.test(url)) throw new Error('Please paste a full link starting with http:// or https://');
+      const did = driveId(url);
+      file_type = did ? 'drive' : typeFromName(url, 'link'); if (!title && !did) title = titleFromUrl(url);
+      if (did) {   // always readable inside the site; the cover comes from the PDF's first page, or is designed automatically
+        say('Reading the Drive file…');
+        let meta = null, apiErr = '';
+        if (driveKey()) { try { meta = await driveApi('files/' + did, { fields: 'name,mimeType' }); } catch (e) { apiErr = friendlyErr(e); } } else apiErr = 'Drive API key missing (js/drivekey.js)';
+        if (!title) title = String((meta && meta.name) || '').replace(/\.pdf$/i, '').replace(/_+/g, ' ').trim() || 'Untitled book (edit the title)';
+        if (meta && meta.mimeType === 'application/pdf') {
+          file_type = 'pdf'; file_url = driveFileUrl(did);
+          if (!$('#fCover').files[0]) { say('Making the cover from the first page…'); try { coverBlob = await Promise.race([pdfCover({ url: file_url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { coverBlob = null; } }
+        } else {
+          file_type = 'drive'; file_url = url;   // shown with Google's viewer inside the site; cover is designed automatically
+          if (apiErr) ADMIN.note = 'Drive API could not read the file (' + apiErr + '). It is shown with the Google Drive viewer; check that sharing is “Anyone with the link – Viewer”.';
+        }
+      }
+      else if ($('#fCopy').checked) {
+        say('Downloading from the link…');
+        let blob; try { const r = await fetch(url); if (!r.ok) throw new Error('HTTP ' + r.status); blob = await r.blob(); }
+        catch { throw new Error('That website does not allow copying. Untick “Save a copy” to add it as a link, or download the file and upload it.'); }
+        if (file_type === 'link') file_type = blob.type.includes('pdf') ? 'pdf' : blob.type.startsWith('text/') ? 'txt' : 'file';
+        say('Uploading to your storage…');
+        const nm = safeName(decodeURIComponent(new URL(url).pathname.split('/').pop() || 'book')) || 'book';
+        file_path = `files/${uid()}-${nm}`; file_url = await uploadTo(file_path, blob, blob.type || MIME[file_type]); uploaded.push(file_path); file_size = blob.size;
+        if (file_type === 'pdf' && !$('#fCover').files[0]) { try { coverBlob = await pdfCover({ data: new Uint8Array(await blob.arrayBuffer()) }); } catch { coverBlob = null; } }
+      } else {
+        file_url = url;
+        if (file_type === 'pdf' && !$('#fCover').files[0]) { say('Trying to make a cover from the PDF…'); try { coverBlob = await pdfCover({ url }); } catch { coverBlob = null; } }
+      }
+    }
+    const custom = $('#fCover').files[0];
+    if (custom) { say('Making the cover smaller…'); coverBlob = await shrinkImage(custom); coverType = coverBlob.type || 'image/jpeg'; }
+    if (driveCover && !custom) {
+      say('Saving book…');
+      const { error: e2 } = await sb.from('books').insert({ title, author, category, file_url, file_path: null, file_type: 'drive', file_size: 0, cover_url: driveCover, cover_path: null, cover_size: 0, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
+      if (e2) throw e2;
+      toast('Book added ✓ — Drive books keep their files in Google Drive'); BOOKS = null; renderAdmin(); return;
+    }
+    if (!coverBlob) { say('First page not available — designing a cover…'); coverBlob = await generateCover(title, author); coverType = 'image/jpeg'; }
+    say('Saving cover…');
+    const cover_path = `covers/${uid()}.${coverType.includes('png') ? 'png' : coverType.includes('webp') ? 'webp' : 'jpg'}`;
+    const cover_url = await uploadTo(cover_path, coverBlob, coverType); uploaded.push(cover_path);
+    say('Saving book…');
+    const { error } = await sb.from('books').insert({ title, author, category, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
+    if (error) throw error;
+    toast(ADMIN.note ? 'Book added ✓ — ' + ADMIN.note : 'Book added ✓', ADMIN.note ? 9000 : 2500); ADMIN.note = ''; BOOKS = null; renderAdmin();
+  } catch (e) {
+    if (uploaded.length) { try { await bucket().remove(uploaded); } catch { /* ignore */ } }
+    say('Could not add the book: ' + friendlyErr(e)); st.classList.add('err-text'); go.disabled = false;
+  }
+}
+
+function openEdit(book) {
+  const dlg = $('#editDlg'); $('#eTitle').value = book.title; $('#eAuthor').value = book.author || ''; $('#eCat').value = book.category || 'General';
+  $('#eAlbum').value = book.album_id || ''; $('#eVol').value = book.volume || ''; $('#ePrice').value = +book.price || 0; $('#eCover').value = ''; $('#eRegen').checked = false; $('#eReset').checked = false; $('#eStatus').textContent = '';
+  $('#eCancel').onclick = () => dlg.close();
+  $('#editForm').onsubmit = async e => {
+    e.preventDefault(); const s = $('#eStatus'), b = $('#eSave'); b.disabled = true; s.textContent = 'Saving…';
+    try {
+      const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General', album_id: $('#eAlbum').value || null, volume: +$('#eVol').value || null, price: +$('#ePrice').value || 0 };
+      const f = $('#eCover').files[0]; let blob = null, type = 'image/jpeg';
+      if (f) { $('#eStatus').textContent = 'Making the cover smaller…'; blob = await shrinkImage(f); type = blob.type || 'image/jpeg'; } else if ($('#eRegen').checked) blob = await generateCover(patch.title, patch.author);
+      if (blob) {
+        const p = `covers/${uid()}.${type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg'}`;
+        patch.cover_url = await uploadTo(p, blob, type); patch.cover_path = p; patch.cover_size = blob.size;
+        if (book.cover_path) { try { await bucket().remove([book.cover_path]); } catch { /* ignore */ } }
+      }
+      if ($('#eReset').checked) patch.views = 0;
+      const { error } = await sb.from('books').update(patch).eq('id', book.id);
+      if (error) throw error;
+      dlg.close(); toast('Saved ✓'); BOOKS = null; renderAdmin();
+    } catch (err) { s.textContent = 'Could not save: ' + friendlyErr(err); }
+    b.disabled = false;
+  };
+  dlg.showModal();
+}
+
+async function adminDeleteMany(ids) {
+  if (!ids.length) return;
+  if (!confirm(`Delete ${ids.length} selected books?\n\nThey are removed from this website (and their uploaded files/covers from your storage). Files in Google Drive are NOT touched.`)) return;
+  try {
+    const { data, error: ge } = await sb.from('books').select('id,file_path,cover_path').in('id', ids);
+    if (ge) throw ge;
+    const paths = (data || []).flatMap(b => [b.file_path, b.cover_path]).filter(Boolean);
+    for (let i = 0; i < paths.length; i += 50) { try { await bucket().remove(paths.slice(i, i + 50)); } catch { /* keep going */ } }
+    const { error } = await sb.from('books').delete().in('id', ids);
+    if (error) throw error;
+    toast(ids.length + ' books deleted ✓'); BOOKS = null; renderAdmin();
+  } catch (e) { toast('Could not delete: ' + friendlyErr(e), 5000); }
+}
+
+async function adminDelete(book) {
+  if (!confirm(`Delete “${book.title}”?\n\nThe book, its cover and its uploaded file will be removed permanently.`)) return;
+  try {
+    const paths = [book.file_path, book.cover_path].filter(Boolean);
+    if (paths.length) { const { error: e1 } = await bucket().remove(paths); if (e1) throw e1; }
+    const { error } = await sb.from('books').delete().eq('id', book.id);
+    if (error) throw error;
+    toast('Book deleted'); BOOKS = null; renderAdmin();
+  } catch (e) { toast('Could not delete: ' + friendlyErr(e), 4000); }
+}
+
+/* The admin sections are shown as a list of buttons; only the tapped one opens. */
+function adminAccordion() {
+  const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
+  const ORDER = ['অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
+  cards.sort((a, b) => rank(a) - rank(b));
+  const menu = document.createElement('div'); menu.className = 'adm-menu';
+  const first = cards[0]; first.before(menu);
+  cards.forEach((c, i) => {
+    c.hidden = true; c.dataset.sec = i;
+    const h = c.querySelector('.card-title'), ic = h.querySelector('svg');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'adm-btn'; b.dataset.sec = i;
+    b.innerHTML = (ic ? ic.outerHTML : '') + '<span></span>'; b.querySelector('span').textContent = h.textContent.replace(/\(\d+\)/, '').split('(')[0].trim();
+    menu.appendChild(b);
+  });
+  const open = i => {
+    menu.querySelectorAll('.adm-btn').forEach(b => b.classList.toggle('on', b.dataset.sec === String(i)));
+    cards.forEach(c => { c.hidden = c.dataset.sec !== String(i); });
+    const c = cards[i]; if (c && !c.hidden) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  menu.onclick = e => { const b = e.target.closest('.adm-btn'); if (!b) return; open(b.classList.contains('on') ? -1 : b.dataset.sec); };
+  cards.forEach(c => menu.parentNode.appendChild(c));
+}
+
+function adminTexts() {
+  const list = $('#txList'); if (!list || typeof I18N === 'undefined') return;
+  const all = I18N.list(), ov = I18N.overrides(), draft = { ...ov };
+  const draw = () => {
+    const q = $('#txQ').value.trim().toLowerCase();
+    const rows = all.filter(([k, v]) => !q || k.toLowerCase().includes(q) || v.toLowerCase().includes(q)).slice(0, 40);
+    list.innerHTML = rows.length ? rows.map(([k, v]) => `<label class="field tx-row"><span class="tx-k" data-noi18n>${esc(k)}</span>
+      <input data-k="${esc(k)}" value="${esc(draft[k] !== undefined ? draft[k] : v)}" data-noi18n>${draft[k] !== undefined ? '<small class="muted" data-noi18n>বদলানো হয়েছে</small>' : ''}</label>`).join('') : '<p class="muted small">Nothing found.</p>';
+  };
+  $('#txQ').oninput = draw;
+  list.oninput = e => {
+    const i = e.target.closest('input[data-k]'); if (!i) return; const k = i.dataset.k, orig = Object.fromEntries(all)[k];
+    if (i.value.trim() === '' || i.value === orig) delete draft[k]; else draft[k] = i.value;
+  };
+  $('#txSave').onclick = async () => {
+    const st = $('#txStatus'); st.classList.remove('err-text'); st.textContent = 'Saving…';
+    try {
+      const { error } = await sb.from('site_settings').upsert({ key: 'texts', value: draft }); if (error) throw error;
+      I18N.setOverrides(draft); sessionStorage.removeItem('ovReload'); st.textContent = 'Saved ✓ — reloading…'; setTimeout(() => location.reload(), 700);
+    } catch (e) { st.textContent = 'Could not save — run supabase_update_v6.sql first. ' + friendlyErr(e); st.classList.add('err-text'); }
+  };
+  draw();
+}
+
+function adminDriveCheck() {
+  const go = $('#dcGo'); if (!go) return;
+  sb.from('site_settings').select('value').eq('key', 'syncStatus').then(({ data }) => {
+    const v = data && data[0] && data[0].value, el = $('#dcSrv'); if (!el) return;
+    el.textContent = v ? `সার্ভার সিঙ্ক: শেষবার ${new Date(v.at).toLocaleString('bn-BD')} — ${v.added}টি নতুন, ${v.removed}টি মুছেছে` + (v.errors && v.errors.length ? ' · সমস্যা: ' + v.errors.join('; ') : ' ✓') : 'সার্ভার সিঙ্ক: এখনো চালু হয়নি (SERVER_SETUP.md দেখুন)';
+  }, () => {});
+  const HINT = { API_KEY_HTTP_REFERRER_BLOCKED: 'This key is restricted to another site address. Add your site (https://NAME.github.io/*) to its allowed referrers.', accessNotConfigured: 'Google Drive API is not enabled in this key\'s project.', SERVICE_DISABLED: 'Google Drive API is not enabled in this key\'s project.', notFound: 'File not found or not shared. Set sharing to “Anyone with the link – Viewer”.', rateLimitExceeded: 'Daily limit of this key is used up.', dailyLimitExceeded: 'Daily limit of this key is used up.', userRateLimitExceeded: 'Too many requests too fast.', forbidden: 'Not allowed — check sharing (Anyone with the link) and the key restrictions.', keyInvalid: 'This key is not valid.', API_KEY_INVALID: 'This key is not valid.' };
+  go.onclick = async () => {
+    const out = $('#dcOut'), id = driveId($('#dcUrl').value.trim());
+    if (!id) { out.textContent = 'This does not look like a Google Drive file link.'; return; }
+    const keys = [['Admin key', typeof DRIVE_API_KEY !== 'undefined' ? DRIVE_API_KEY : ''], ...DRIVE_READER_KEYS.map((k, i) => ['Reader key ' + (i + 1), k])].filter(x => x[1]);
+    out.textContent = 'Checking…'; go.disabled = true; let lines = [];
+    for (const [name, k] of keys) {
+      let line = name + ' (…' + k.slice(-4) + '): ';
+      try {
+        const r = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=name,mimeType,size&supportsAllDrives=true&key=${k}`);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { const e = (j.error && j.error.errors && j.error.errors[0]) || {}; const why = e.reason || (j.error && j.error.status) || r.status; line += '✗ ' + ((j.error && j.error.message) || r.status) + '\n      → ' + (HINT[why] || HINT[e.reason] || String(why)); }
+        else {
+          const rr = await fetch(driveReadUrl(id, k), { headers: { Range: 'bytes=0-1023' } }).catch(e => ({ ok: false, status: 'blocked (' + e.message + ')' }));
+          line += '✓ ' + j.name + ' · ' + j.mimeType + (j.size ? ' · ' + (j.size / 1048576).toFixed(1) + ' MB' : '') + (rr.ok ? ' · can be read in the site ✓' : '\n      ✗ file body cannot be read: ' + rr.status + (j.mimeType !== 'application/pdf' ? ' (not a PDF)' : ''));
+        }
+      } catch (e) { line += '✗ ' + e.message + '\n      → The browser could not reach Google (internet, or the key blocks this address).'; }
+      lines.push(line); out.textContent = lines.join('\n');
+    }
+    go.disabled = false;
+  };
+}
+
+async function adminShrinkCovers() {
+  const go = $('#shGo'); if (!go) return;
+  go.onclick = async () => {
+    const st = $('#shStatus'); go.disabled = true; st.classList.remove('err-text');
+    try {
+      const { data, error } = await sb.from('books').select('id,cover_url,cover_path,cover_size').not('cover_path', 'is', null).gt('cover_size', 120000);
+      if (error) throw error;
+      let done = 0, saved = 0;
+      for (const [i, b] of (data || []).entries()) {
+        st.textContent = `Cover ${i + 1} of ${data.length}…`;
+        try {
+          const blob = await (await fetch(b.cover_url)).blob(), small = await shrinkImage(blob);
+          if (small === blob || small.size >= b.cover_size * 0.8) continue;
+          const path = `covers/${uid()}.jpg`, url = await uploadTo(path, small, 'image/jpeg');
+          const { error: ue } = await sb.from('books').update({ cover_url: url, cover_path: path, cover_size: small.size }).eq('id', b.id); if (ue) throw ue;
+          try { await bucket().remove([b.cover_path]); } catch { /* ignore */ }
+          done++; saved += b.cover_size - small.size;
+        } catch { /* skip this one */ }
+      }
+      st.textContent = `Done: ${done} covers shrunk, ${(saved / 1048576).toFixed(1)} MB saved.`; BOOKS = null;
+    } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
+    go.disabled = false;
+  };
+}
