@@ -469,14 +469,13 @@ body.is-home main { max-width: none; padding: 0 0 100px; margin-top: -76px; }
 body::before, body::after { content: ""; position: fixed; z-index: -1; border-radius: 50%; filter: blur(70px); pointer-events: none; }
 body::before { width: 60vmax; height: 60vmax; left: -20vmax; top: -15vmax; background: radial-gradient(circle, rgba(15,122,85,.28), transparent 65%); }
 body::after { width: 55vmax; height: 55vmax; right: -18vmax; bottom: -15vmax; background: radial-gradient(circle, rgba(201,162,39,.30), transparent 65%); }
-.card, .reader-head, .menu-panel, dialog, .adm-btn, .pay-card, .ord, .ord-a, .pm-row, .glass {
+.card, .reader-head, dialog, .adm-btn, .pay-card, .ord, .ord-a, .pm-row, .glass {
   background: rgba(255,255,255,.58) !important; -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
   border: 1px solid rgba(255,255,255,.7) !important; box-shadow: 0 8px 32px rgba(6,61,42,.10), inset 0 1px 0 rgba(255,255,255,.8) !important; }
-.icon-btn, .chip:not(.on), .btn-ghost { background: rgba(255,255,255,.5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-color: rgba(255,255,255,.7); }
+main .icon-btn, .chip:not(.on), .btn-ghost { background: rgba(255,255,255,.5); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-color: rgba(255,255,255,.7); }
 .field input:not([type=checkbox]), .field select, .search-box input, textarea { background: rgba(255,255,255,.6) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.menu-item { background: rgba(255,255,255,.45); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 dialog::backdrop { background: rgba(6,61,42,.35); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .card, .reader-head, .menu-panel, dialog, .pay-card, .ord, .ord-a, .pm-row, .glass { background: rgba(255,253,247,.95) !important; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .card, .reader-head, dialog, .pay-card, .ord, .ord-a, .pm-row, .glass { background: rgba(255,253,247,.95) !important; } }
 
 /* ================= CYBER BUTTON ================= */
 @property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
@@ -558,3 +557,8 @@ body.modal-open { overflow: hidden; }
 .oa-s.s-verified { background: #d9f2e6; color: #0b5d3f; } .oa-s.s-unlocked { background: #c9a227; color: #fff; } .oa-s.s-rejected { background: #fde8e6; color: #b3261e; }
 .oa-f { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.6); font-size: .88rem; display: grid; gap: 3px; } .oa-f i { font-style: normal; opacity: .65; }
 .oa-b { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+/* header + menu keep their own light-on-dark colours */
+.hdr-btn, .hdr-btn svg { color: var(--gold2) !important; }
+.menu-panel .icon-btn { background: transparent !important; color: #fff !important; }
+.reader-head .icon-btn { color: var(--g8); }
