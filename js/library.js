@@ -98,6 +98,7 @@ async function renderAlbum(id) {
   }
   v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div></div>
+    ${typeof Pay !== 'undefined' && list.length && Pay.albumButtonHtml(a, list.length) ? `<div class="dl-row">${Pay.albumButtonHtml(a, list.length)}</div>` : ''}
     ${a.description ? `<p class="muted center pad">${esc(a.description)}</p>` : ''}
     ${list.length ? `<div class="alist">${list.map(b => `
       <a class="arow" href="#/read/${esc(b.id)}">
@@ -105,6 +106,7 @@ async function renderAlbum(id) {
         <div class="a-mid"><strong>${esc(b.title)}</strong><small>${esc([bookTag(b), b.author].filter(Boolean).join(' · '))}</small></div>
         ${icon('right', 18)}
       </a>`).join('')}</div>` : '<div class="card notice"><p>This album has no books yet.</p></div>'}`;
+  if (typeof Pay !== 'undefined') Pay.bindAlbum(a, list);
   window.scrollTo(0, 0);
 }
 
@@ -123,8 +125,9 @@ async function renderReader(id) {
   v.innerHTML = loadingBlock('Opening book…');
   let book;
   try {
-    const books = await loadBooks();
-    book = books.find(b => String(b.id) === String(id));
+    const { data: fresh } = await sb.from('books').select('*').eq('id', id).maybeSingle();   // always fresh, so a new price shows at once
+    book = fresh;
+    if (!book) { const books = await loadBooks(); book = books.find(b => String(b.id) === String(id)); }
     if (!book) { const { data, error } = await sb.from('books').select('*').eq('id', id).single(); if (error) throw error; book = data; }
   } catch (e) {
     const r = offReg.get()[id];
@@ -132,17 +135,19 @@ async function renderReader(id) {
     else { v.innerHTML = errorBlock('Book not found', friendlyErr(e)) + `<p class="center"><a class="btn btn-green" href="#/library">Back to library</a></p>`; return; } }
 
   countBookView(book);
+  let alb = null, albBooks = [];
+  if (book.album_id && typeof Pay !== 'undefined') { try { alb = (await loadAlbums(true)).find(x => x.id === book.album_id); if (alb && +alb.price > 0) albBooks = (await loadBooks()).filter(x => x.album_id === alb.id); else alb = null; } catch { alb = null; } }
   v.innerHTML = `
     <div class="reader-head">
       <a class="icon-btn" href="${book.album_id ? '#/library/album/' + esc(book.album_id) : '#/library'}" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
       ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
-    ${typeof Pay !== 'undefined' && Pay.buttonHtml(book) ? `<div class="dl-row">${Pay.buttonHtml(book)}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
+    ${typeof Pay !== 'undefined' && (Pay.buttonHtml(book) || alb) ? `<div class="dl-row">${Pay.buttonHtml(book)}${alb ? Pay.albumButtonHtml(alb, albBooks.length) : ''}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
   bindOffline(book);
-  if (typeof Pay !== 'undefined') Pay.bindButton(book);
+  if (typeof Pay !== 'undefined') { Pay.bindButton(book); if (alb) Pay.bindAlbum(alb, albBooks); }
   try {
     const did = driveApiId(book.file_url) || driveId(book.file_url), hasKey = typeof driveReadKeys === 'function' && driveReadKeys().length;
     if ((book.file_type === 'drive' || book.file_type === 'pdf') && did && (hasKey || await offlineHas(book.id))) {   // Drive books are read inside the site; the key with room left is used
