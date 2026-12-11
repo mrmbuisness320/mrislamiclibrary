@@ -44,9 +44,25 @@ const AI = (() => {
     try { localStorage.setItem('aiUse', JSON.stringify({ d: today(), n: n + 1 })); } catch { /* ignore */ }
     return limit - n - 1;
   }
+  // Key kept on the server (Supabase Edge Function "ai-chat") — the safe way. Used when js/aikey.js has no key.
+  async function askServer(messages) {
+    const { data } = await sb.auth.getSession();
+    const tok = data && data.session && data.session.access_token;
+    if (!tok) throw { code: 'LOGIN_REQUIRED' };
+    let r;
+    try { r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify({ mode, messages }) }); }
+    catch { throw { code: 'NET' }; }
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404) throw { code: 'SERVER', detail: 'ফাংশন পাওয়া যায়নি (404) — ai-chat নাম ঠিক আছে?' };
+    if (!r.ok) throw { code: j.error || 'SERVER', detail: r.status + ' ' + (j.detail || j.message || '') };
+    return j;
+  }
   async function ask(messages) {
     if (!SESSION || !SESSION.user) throw { code: 'LOGIN_REQUIRED' };
-    if (typeof GEMINI_API_KEY === 'undefined' || !GEMINI_API_KEY) throw { code: 'AI_KEY_MISSING' };
+    if (typeof GEMINI_API_KEY === 'undefined' || !GEMINI_API_KEY) return askServer(messages);
+    return askDirect(messages);
+  }
+  async function askDirect(messages) {
     const adm = mode === 'admin' && typeof isAdmin === 'function' && isAdmin();
     const left = useQuota(adm);
     let books = [], albums = [];
@@ -61,7 +77,11 @@ const AI = (() => {
     const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: adm ? 2500 : 1500, temperature: 0.5 } });
     let r = null, detail = '';
     for (const m of models) {
-      try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY }, body }); }
+      // keys starting "AQ." are Vertex AI (express mode) keys; "AIza…" keys are Gemini Developer API keys
+      const urls = GEMINI_API_KEY.startsWith('AQ.')
+        ? [`https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`]
+        : [`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`];
+      try { r = await fetch(urls[0], { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); }
       catch { throw { code: 'NET' }; }
       if (r.ok) break;
       let t = ''; try { t = JSON.stringify((await r.clone().json()).error || {}); } catch { /* ignore */ }
