@@ -23,6 +23,18 @@ const sb = (CONFIGURED && window.supabase) ? window.supabase.createClient(CONFIG
 let SESSION = null;
 const isAdmin = () => !!(SESSION && SESSION.user && SESSION.user.email &&
   SESSION.user.email.toLowerCase() === String(CONFIG.ADMIN_EMAIL).toLowerCase());
+/* extra admins ("staff") with per-person permissions; the developer (isAdmin) can do everything */
+let STAFF = null;
+const isStaff = () => isAdmin() || !!(STAFF && STAFF.perms && STAFF.perms.length);
+const can = p => isAdmin() || !!(STAFF && STAFF.perms && STAFF.perms.includes(p));
+async function refreshStaff() {
+  STAFF = null;
+  if (sb && SESSION && SESSION.user && !isAdmin()) {
+    try { const { data } = await sb.from('staff').select('perms').eq('user_id', SESSION.user.id).maybeSingle(); if (data) STAFF = { perms: data.perms || [] }; } catch { /* table not created yet */ }
+  }
+  if (typeof updateHeader === 'function') updateHeader();
+  if (STAFF && /^#\/admin/.test(location.hash) && typeof renderAdmin === 'function') renderAdmin();   // the panel opened before we knew the permissions
+}
 
 /* ---------- Icons (24x24 stroke icons) ---------- */
 const ICONS = {

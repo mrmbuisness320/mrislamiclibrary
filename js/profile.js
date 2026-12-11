@@ -18,7 +18,7 @@ async function renderProfile() {
     v.innerHTML = pageHead('Profile', 'Sign in to see your profile') + `<div class="card center"><p class="muted">You are using the site as a guest.</p><button class="btn btn-green" id="pfLogin">${icon('user', 18)} Sign in / Create account</button></div>` + installCard();
     $('#pfLogin').onclick = showLogin; bindInstall(); return;
   }
-  const admin = isAdmin();
+  const admin = isStaff();
   const since = u.created_at ? new Date(u.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
   const loc = Loc.get();
   const last = store.get('lastRead');
@@ -26,7 +26,7 @@ async function renderProfile() {
     <div class="card pf-card">
       <div class="pf-avatar">${esc((u.email || '?')[0].toUpperCase())}</div>
       <h3 class="pf-email">${esc(u.email || '')}</h3>
-      <span class="pf-role ${admin ? 'dev' : ''}">${admin ? icon('shield', 14) + ' Developer / Admin' : 'Reader'}</span>
+      <span class="pf-role ${admin ? 'dev' : ''}">${admin ? icon('shield', 14) + (isAdmin() ? ' Developer / Admin' : ' অ্যাডমিন') : 'Reader'}</span>
       <dl class="pf-list">
         <div><dt>Member since</dt><dd>${esc(since)}</dd></div>
         <div><dt>Email status</dt><dd>${u.email_confirmed_at ? 'Verified ✓' : 'Not verified'}</dd></div>

@@ -101,8 +101,8 @@ async function shrinkImage(file, maxW = 560, q = 0.8) {
 async function renderAdmin() {
   const v = $('#view');
   if (!sb) { v.innerHTML = pageHead('Admin') + notConnectedBlock(); return; }
-  if (!isAdmin()) {
-    v.innerHTML = pageHead('Admin panel') + `<div class="card notice center"><h3>Developer access only</h3>
+  if (!isStaff()) {
+    v.innerHTML = pageHead('Admin panel') + `<div class="card notice center"><h3>শুধু অ্যাডমিনদের জন্য</h3>
       <p>Please sign in with the developer account.</p><button class="btn btn-gold" id="goLogin">${icon('shield', 16)} Sign in</button></div>`;
     $('#goLogin').onclick = () => showLogin(); return;
   }
@@ -181,6 +181,7 @@ async function renderAdmin() {
     <div class="card"><h3 class="card-title">${icon('download', 18)} অর্ডার</h3><div id="ordAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
     <div class="card"><h3 class="card-title">${icon('database', 18)} পেমেন্ট মাধ্যম</h3><div id="pmAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
 
+    ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('user', 18)} অ্যাডমিন ও অনুমতি</h3><div id="staffAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     <div class="card"><h3 class="card-title">${icon('search', 18)} এআই সহকারী</h3><p class="muted small">বইয়ের নাম, ক্যাটাগরি, অ্যালবাম ও দাম ঠিক করতে এআই প্রস্তাব দেবে; আপনি ক্লিকে অনুমোদন দেবেন।</p><a class="btn btn-green btn-block" href="#/ai">সহকারী খুলুন</a></div>
 
     <div class="card" id="textsAdmin">
@@ -282,7 +283,7 @@ async function renderAdmin() {
       <h3 class="card-title">${icon('books', 18)} Manage books <small class="muted">(${books.length})</small></h3>
       ${books.length ? `<div class="bulk"><label class="toggle"><input type="checkbox" id="bkAll"><i></i><span>Select all</span></label>
         <select id="bkAlbum"><option value="">Select by album…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
-        <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button>
+        <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled ${can('books_delete') ? '' : 'hidden'}>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button>
         <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button>
         <select id="bkMoveTo"><option value="">অ্যালবামে ঢোকাতে বেছে নিন…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
         <button class="btn btn-sm btn-green" id="bkMove" type="button" disabled>অ্যালবামে ঢোকান</button>
@@ -293,7 +294,7 @@ async function renderAdmin() {
         <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')}</small>
           <small>${esc((b.file_type || '').toUpperCase())}${b.page_from ? ' · pages ' + b.page_from + '–' + b.page_to : ''}${b.album_id && albums.find(a => a.id === b.album_id) ? ' · ' + esc(albums.find(a => a.id === b.album_id).title) : ''} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views · ${+b.price > 0 ? '৳' + b.price : 'ডাউনলোড বন্ধ'}</small></div>
         <div class="m-act"><button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit', 18)}</button>
-          <button class="icon-btn danger" data-act="del" aria-label="Delete">${icon('trash', 18)}</button></div></div>`).join('') : '<p class="muted">No books yet.</p>'}
+          <button class="icon-btn danger" data-act="del" aria-label="Delete" ${can('books_delete') ? '' : 'hidden'}>${icon('trash', 18)}</button></div></div>`).join('') : '<p class="muted">No books yet.</p>'}
     </div>
 
     <dialog id="editDlg"><form method="dialog" id="editForm" class="dlg">
@@ -327,7 +328,7 @@ async function renderAdmin() {
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); }
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -756,6 +757,7 @@ function openEdit(book) {
 
 async function adminDeleteMany(ids) {
   if (!ids.length) return;
+  if (!can('books_delete')) { toast('বই মোছার অনুমতি আপনার নেই'); return; }
   if (!confirm(`Delete ${ids.length} selected books?\n\nThey are removed from this website (and their uploaded files/covers from your storage). Files in Google Drive are NOT touched.`)) return;
   try {
     const { data, error: ge } = await sb.from('books').select('id,file_path,cover_path').in('id', ids);
@@ -769,6 +771,7 @@ async function adminDeleteMany(ids) {
 }
 
 async function adminDelete(book) {
+  if (!can('books_delete')) { toast('বই মোছার অনুমতি আপনার নেই'); return; }
   if (!confirm(`Delete “${book.title}”?\n\nThe book, its cover and its uploaded file will be removed permanently.`)) return;
   try {
     const paths = [book.file_path, book.cover_path].filter(Boolean);
@@ -781,8 +784,14 @@ async function adminDelete(book) {
 
 /* The admin sections are shown as a list of buttons; only the tapped one opens. */
 function adminAccordion() {
-  const view = $('#view'), cards = $$('#view > .card').filter(c => c.querySelector('.card-title'));
-  const ORDER = ['এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const view = $('#view');
+  // which sections each permission opens; anything not listed here is developer-only
+  const SEC = { books: ['Add a book', 'Manage books', 'Views per book', 'Split one PDF', 'Album from a Google', 'Fix old Google', 'Shrink covers', 'Drive check'], albums: ['Albums'], texts: ['Ramadan', 'Site info', 'Site texts'], orders: ['অর্ডার'], requests: ['Requests'] };
+  const allowed = t => isAdmin() || Object.entries(SEC).some(([p, ks]) => can(p) && ks.some(k => t.includes(k)));
+  const all = $$('#view > .card').filter(c => c.querySelector('.card-title'));
+  all.forEach(c => { if (!allowed(c.querySelector('.card-title').textContent)) { c.hidden = true; c.dataset.locked = '1'; } });   // kept in the page (so scripts still bind) but never shown
+  const cards = all.filter(c => !c.dataset.locked);
+  const ORDER = ['অ্যাডমিন ও অনুমতি', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';

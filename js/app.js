@@ -64,14 +64,14 @@ function bindLogin() {
       if (authMode === 'in') {
         const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
         if (error) throw error;
-        SESSION = data.session; afterLogin();
+        SESSION = data.session; refreshStaff(); afterLogin();
       } else {
         if (pass.length < 8) throw new Error('Password must be at least 8 characters.');
         if (pass !== $('#aPass2').value) throw new Error('The two passwords do not match.');
         const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: redirectUrl() } });
         if (error) throw error;
         if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('This email is already registered. Please sign in instead.');
-        if (data.session) { SESSION = data.session; afterLogin(); }
+        if (data.session) { SESSION = data.session; refreshStaff(); afterLogin(); }
         else { $('#vEmail').textContent = email; showAuthPanel('verify'); }
       }
     } catch (err) { authMsg(friendlyAuth(err), true); }
@@ -106,16 +106,17 @@ function bindLogin() {
 /* ---------- account / header ---------- */
 async function doSignOut() {
   try { if (sb) await sb.auth.signOut(); } catch { /* ignore */ }
-  SESSION = null; store.del('entered'); updateHeader(); showLogin(); toast('Signed out');
+  SESSION = null; STAFF = null; store.del('entered'); updateHeader(); showLogin(); toast('Signed out');
 }
 function updateHeader() {
   const el = $('#hdrRight'); if (!el) return;
   const mb = `<button class="icon-btn hdr-btn" data-menu aria-label="Menu">${icon('menu', 24)}</button>`;
   const av = SESSION && SESSION.user ? `<a class="avatar-btn" href="#/profile" aria-label="My profile">${esc((SESSION.user.email || '?')[0].toUpperCase())}</a>` : '';
-  if (isAdmin()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>${mb}`;
+  if (isStaff()) el.innerHTML = `<a class="icon-btn hdr-btn" href="#/admin" aria-label="Admin panel">${icon('shield', 22)}</a>${mb}`;
   else if (SESSION && SESSION.user) el.innerHTML = mb;
   else el.innerHTML = `<button class="icon-btn hdr-btn" id="hdrLogin" aria-label="Sign in">${icon('user', 22)}</button>${mb}`;
   const l = $('#hdrLogin'); if (l) l.onclick = showLogin;
+  if (typeof autoSyncFolders === 'function' && isAdmin()) setTimeout(() => autoSyncFolders(), 2500);
 }
 function bindAccount() {
   const ic = $('#installClose'); if (ic) ic.onclick = () => $('#installDlg').close();
@@ -227,10 +228,10 @@ async function init() {
   window.addEventListener('hashchange', route);
   if (sb) {
     sb.auth.onAuthStateChange((event, s) => {          // registered first so no event is missed
-      SESSION = s; updateHeader();
+      SESSION = s; updateHeader(); refreshStaff();
       if (event === 'PASSWORD_RECOVERY') { showLogin(); showAuthPanel('newpass'); }
     });
-    try { const { data } = await sb.auth.getSession(); SESSION = data.session; } catch { /* ignore */ }
+    try { const { data } = await sb.auth.getSession(); SESSION = data.session; refreshStaff(); } catch { /* ignore */ }
   }
   if (SESSION && /type=recovery/.test(ARRIVED_HASH)) { showLogin(); showAuthPanel('newpass'); }
   else if (SESSION) enterApp();
