@@ -159,11 +159,12 @@ const AI = (() => {
     try {
       if (mode === 'admin' && !BOOKS && typeof loadBooks === 'function') { try { BOOKS = null; await loadBooks(true); } catch { /* ignore */ } }
       const j = await ask(h);
+      if (!j || typeof j.reply !== 'string') throw { code: 'AI_FAILED', detail: 'সার্ভারের উত্তর ঠিক নয়: ' + JSON.stringify(j).slice(0, 200) };
       const { clean, acts } = mode === 'admin' ? parseActions(j.reply) : { clean: j.reply, acts: [] };
       h.push({ role: 'assistant', content: j.reply }); wait.remove(); bubble('ai', fmt(clean), acts);
-      const l = $('#aiLeft'); if (l) l.textContent = 'আজ আর ' + Pay.bn(j.left) + 'টি প্রশ্ন বাকি';
+      const l = $('#aiLeft'); if (l) l.textContent = 'আজ আর ' + String(j.left).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]) + 'টি প্রশ্ন বাকি';
     } catch (e) {
-      h.pop(); wait.remove();
+      h.pop(); if (wait) wait.remove(); console.error('AI error', e); if (!e.detail && e.message) e.detail = 'JS: ' + e.message;
       const msg = e.code === 'NET' ? 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
       bubble('ai err', esc(msg) + (e.detail && typeof isAdmin === 'function' && isAdmin() ? `<br><small data-noi18n style="opacity:.8;word-break:break-all">${esc(e.detail)}</small>` : ''));
     }
