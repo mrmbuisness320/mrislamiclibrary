@@ -6,22 +6,69 @@ const AI = (() => {
     LOGIN_REQUIRED: 'এআই ব্যবহারের জন্য আগে লগইন করুন।',
     LIMIT: 'আজকের প্রশ্নের সীমা শেষ। কাল আবার চেষ্টা করুন।',
     AI_KEY_MISSING: 'এআই এখনো চালু করা হয়নি (অ্যাডমিন এপিআই চাবি বসাননি)।',
+    AI_BUSY: 'এআই এখন ব্যস্ত (সীমা শেষ)। কিছুক্ষণ পর চেষ্টা করুন।',
     AI_FAILED: 'এআই সার্ভিস এই মুহূর্তে উত্তর দিতে পারছে না। একটু পরে চেষ্টা করুন।',
     SERVER: 'সার্ভারে সমস্যা হয়েছে। একটু পরে চেষ্টা করুন।'
   };
   const fmt = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 
+  const BASE = `তুমি "MRM Islamic Library" নামের বাংলা ইসলামিক লাইব্রেরি ওয়েবসাইটের সহকারী। সবসময় সহজ, শুদ্ধ বাংলায় উত্তর দাও (আরবি আয়াত/দোয়া আরবিতে লেখা যাবে).
+নিয়ম:
+- ধর্মীয় বিষয়ে নির্ভরযোগ্য সূত্র (কুরআন, সহিহ হাদিস, প্রসিদ্ধ আলেমদের কিতাব) অনুযায়ী বলো। নিশ্চিত না হলে স্পষ্ট বলো। কখনো হাদিস/আয়াত বানিয়ে বলবে না।
+- ফতোয়া বা জটিল মাসআলায় "যোগ্য আলেমের কাছ থেকে যাচাই করে নিন" বলে দাও।
+- বইয়ের ভেতরের পাতার লেখা তোমার সামনে নেই; শুধু নিচের তালিকার নাম, লেখক, ক্যাটাগরি জানো। বিষয়বস্তু বলতে হলে সাধারণ জ্ঞান থেকে বলো এবং সেটা জানিয়ে দাও।
+- উত্তর পরিষ্কার ও সংক্ষিপ্ত রাখো।`;
+  const USER_X = `
+তুমি পাঠকদের সাহায্য করো: লাইব্রেরির বই খুঁজে দেওয়া (তালিকা থেকে নাম ধরে সাজেস্ট করো), বইয়ের লেখক/বিষয়/সারাংশ বলা, ইসলামিক প্রশ্নের সাধারণ উত্তর, সাইট ব্যবহারে সাহায্য (বই পড়া ফ্রি; ডাউনলোড পেইড; কুরআন, নামাজের সময়, কিবলা, "আমার অর্ডার" মেনুতে আছে)।
+স্বপ্নের ব্যাখ্যা: কুরআন, হাদিস ও ইবনে সিরীন-এর মতো প্রসিদ্ধ ধারা থেকে শুধু সাধারণ ইঙ্গিত দাও। কখনো নিশ্চিত করে বলবে না; ভয় দেখাবে না। শেষে লিখবে: "এটি শুধু সাধারণ ইঙ্গিত, স্বপ্নের ব্যাখ্যা নিশ্চিত নয়; গুরুত্বপূর্ণ বিষয়ে আলেমের পরামর্শ নিন।"
+তালিকায় নেই এমন বইকে "আমাদের লাইব্রেরিতে আছে" বলবে না।`;
+  const ADMIN_X = `
+তুমি সাইটের অ্যাডমিনের (ডেভেলপারের) সহকারী। তার কাজ হালকা করো: বইয়ের নাম/লেখক/ক্যাটাগরি ঠিক করার পরামর্শ, অ্যালবামে সাজানো, দাম নির্ধারণের পরামর্শ, বিবরণ লেখা, সমস্যা ধরিয়ে দেওয়া (একই বইয়ের খণ্ড আলাদা হয়ে আছে, ক্যাটাগরি অমিল, দাম ০)। নিজে থেকেও পরামর্শ দাও।
+তুমি নিজে কিছু বদলাতে পারো না। বদলের দরকার হলে উত্তরের শেষে ঠিক এই ফরম্যাটে একটি কোড ব্লক দাও; অ্যাডমিন বাটনে ক্লিক করে অনুমোদন দিলে তবেই হবে:
+\`\`\`actions
+[{"type":"set_price","book_ids":["id"],"price":50},
+ {"type":"rename","book_id":"id","title":"নতুন নাম"},
+ {"type":"set_author","book_ids":["id"],"author":"নাম"},
+ {"type":"set_category","book_ids":["id"],"category":"হাদিস"},
+ {"type":"move_to_album","book_ids":["id"],"album_title":"অ্যালবামের নাম"},
+ {"type":"remove_from_album","book_ids":["id"]},
+ {"type":"set_album_price","album_title":"অ্যালবামের নাম","price":300}]
+\`\`\`
+শুধু এই ধরনগুলো ব্যবহার করো; বই মোছা বা অর্ডার অনুমোদনের অ্যাকশন কখনো দেবে না। book_ids অবশ্যই নিচের তালিকার আসল id হতে হবে। অ্যাকশন ছাড়া শুধু কথা হলে কোড ব্লক দিও না।`;
+
+  const today = () => new Date().toISOString().slice(0, 10);
+  function useQuota(isAdm) {
+    const limit = isAdm ? 200 : 20; let n = 0;
+    try { const o = JSON.parse(localStorage.getItem('aiUse') || '{}'); n = o.d === today() ? o.n : 0; } catch { /* ignore */ }
+    if (n >= limit) throw { code: 'LIMIT' };
+    try { localStorage.setItem('aiUse', JSON.stringify({ d: today(), n: n + 1 })); } catch { /* ignore */ }
+    return limit - n - 1;
+  }
   async function ask(messages) {
-    const { data } = await sb.auth.getSession();
-    const tok = data && data.session && data.session.access_token;
-    if (!tok) throw { code: 'LOGIN_REQUIRED' };
+    if (!SESSION || !SESSION.user) throw { code: 'LOGIN_REQUIRED' };
+    if (typeof GEMINI_API_KEY === 'undefined' || !GEMINI_API_KEY) throw { code: 'AI_KEY_MISSING' };
+    const adm = mode === 'admin' && typeof isAdmin === 'function' && isAdmin();
+    const left = useQuota(adm);
+    let books = [], albums = [];
+    try { books = await loadBooks(); albums = await loadAlbums(); } catch { /* answer without the list */ }
+    const al = new Map(albums.map(a => [a.id, a.title]));
+    const lines = books.slice(0, 450).map(b => adm
+      ? `${b.id}|${b.title}|${b.author || '-'}|${b.category || '-'}|৳${b.price || 0}|${al.get(b.album_id) || '-'}|${b.volume || '-'}`
+      : `${b.title} — ${b.author || 'অজানা'} (${b.category || 'সাধারণ'})${al.get(b.album_id) ? ' [অ্যালবাম: ' + al.get(b.album_id) + ']' : ''}`);
+    const system = BASE + (adm ? ADMIN_X : USER_X) + `\n\nলাইব্রেরির বই (${lines.length}টি${adm ? '; ফরম্যাট: id|নাম|লেখক|ক্যাটাগরি|দাম|অ্যালবাম|খণ্ড' : ''}):\n` + lines.join('\n') + (adm ? '\n\nঅ্যালবাম: ' + albums.map(a => `${a.title} (৳${a.price || 0})`).join(', ') : '');
+    const contents = messages.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content).slice(0, 2500) }] }));
     let r;
-    try { r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify({ mode, messages }) }); }
-    catch { throw { code: 'NET' }; }
-    if (r.status === 404) throw { code: 'NOT_DEPLOYED' };
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: adm ? 2500 : 1500, temperature: 0.5 } }) });
+    } catch { throw { code: 'NET' }; }
+    if (r.status === 429) throw { code: 'AI_BUSY' };
+    if (!r.ok) throw { code: 'AI_FAILED' };
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw { code: j.error || 'SERVER' };
-    return j;
+    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    const reply = parts.map(p => p.text || '').join('\n').trim();
+    if (!reply) throw { code: 'AI_FAILED' };
+    return { reply, left };
   }
 
   /* ----- admin actions: only these, only after a click ----- */
@@ -91,7 +138,7 @@ const AI = (() => {
       const l = $('#aiLeft'); if (l) l.textContent = 'আজ আর ' + Pay.bn(j.left) + 'টি প্রশ্ন বাকি';
     } catch (e) {
       h.pop(); wait.remove();
-      const msg = e.code === 'NOT_DEPLOYED' ? 'এআই ফাংশন এখনো সুপাবেসে বসানো হয়নি।' : e.code === 'NET' ? 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
+      const msg = e.code === 'NET' ? 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
       bubble('ai err', esc(msg));
     }
     busy = false; const s = $('#aiSend'); if (s) s.disabled = false;
