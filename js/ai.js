@@ -57,13 +57,19 @@ const AI = (() => {
       : `${b.title} — ${b.author || 'অজানা'} (${b.category || 'সাধারণ'})${al.get(b.album_id) ? ' [অ্যালবাম: ' + al.get(b.album_id) + ']' : ''}`);
     const system = BASE + (adm ? ADMIN_X : USER_X) + `\n\nলাইব্রেরির বই (${lines.length}টি${adm ? '; ফরম্যাট: id|নাম|লেখক|ক্যাটাগরি|দাম|অ্যালবাম|খণ্ড' : ''}):\n` + lines.join('\n') + (adm ? '\n\nঅ্যালবাম: ' + albums.map(a => `${a.title} (৳${a.price || 0})`).join(', ') : '');
     const contents = messages.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content).slice(0, 2500) }] }));
-    let r;
-    try {
-      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: adm ? 2500 : 1500, temperature: 0.5 } }) });
-    } catch { throw { code: 'NET' }; }
-    if (r.status === 429) throw { code: 'AI_BUSY' };
-    if (!r.ok) throw { code: 'AI_FAILED' };
+    const models = [...new Set([typeof GEMINI_MODEL !== 'undefined' && GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
+    const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: adm ? 2500 : 1500, temperature: 0.5 } });
+    let r = null, detail = '';
+    for (const m of models) {
+      try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY }, body }); }
+      catch { throw { code: 'NET' }; }
+      if (r.ok) break;
+      let t = ''; try { t = JSON.stringify((await r.clone().json()).error || {}); } catch { /* ignore */ }
+      detail = r.status + ' ' + m + ' ' + t.slice(0, 220); console.warn('Gemini error', detail);
+      if (![404, 429, 500, 503].includes(r.status)) break;   // key/permission problems: other models will not help
+    }
+    if (r.status === 429) throw { code: 'AI_BUSY', detail };
+    if (!r.ok) throw { code: 'AI_FAILED', detail };
     const j = await r.json().catch(() => ({}));
     const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const reply = parts.map(p => p.text || '').join('\n').trim();
@@ -139,7 +145,7 @@ const AI = (() => {
     } catch (e) {
       h.pop(); wait.remove();
       const msg = e.code === 'NET' ? 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
-      bubble('ai err', esc(msg));
+      bubble('ai err', esc(msg) + (e.detail && typeof isAdmin === 'function' && isAdmin() ? `<br><small data-noi18n style="opacity:.8;word-break:break-all">${esc(e.detail)}</small>` : ''));
     }
     busy = false; const s = $('#aiSend'); if (s) s.disabled = false;
   }
