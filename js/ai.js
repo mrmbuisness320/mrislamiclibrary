@@ -1,6 +1,6 @@
 /* AI assistant: reader chat (everyone logged in) + admin helper (proposes actions, admin approves with a click). */
 const AI = (() => {
-  const hist = { user: [], admin: [] };
+  const hist = { user: [], admin: [], support: [] };
   let mode = 'user', busy = false;
   const ERR = {
     LOGIN_REQUIRED: 'এআই ব্যবহারের জন্য আগে লগইন করুন।',
@@ -56,13 +56,18 @@ const AI = (() => {
     return { lines, albumsLine: albums.map(a => `${a.title} (৳${a.price || 0})`).join(', '), total: books.length };
   }
   async function askServer(messages) {
-    const cat = await buildCatalog(mode === 'admin' && typeof isAdmin === 'function' && isAdmin());
+    const cat = mode === 'support' ? { lines: [], albumsLine: '' } : await buildCatalog(mode === 'admin' && typeof isAdmin === 'function' && isAdmin());
     const { data } = await sb.auth.getSession();
     const tok = data && data.session && data.session.access_token;
     if (!tok) throw { code: 'LOGIN_REQUIRED' };
     let r;
     try { r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify({ mode, messages, catalog: cat.lines.map(l => l.slice(0, 220)), albumsLine: cat.albumsLine.slice(0, 2000) }) }); }
-    catch { throw { code: 'NET' }; }
+    catch (e) {
+      // find out WHY: with no-cors a reply that exists but lacks CORS headers still "succeeds" (opaque)
+      let why = navigator.onLine === false ? 'ফোনের নেট বন্ধ' : '';
+      if (!why) { try { await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { mode: 'no-cors', cache: 'no-store' }); why = 'সার্ভারে পৌঁছেছে, কিন্তু ব্রাউজার উত্তর নিতে পারছে না (CORS/ফাংশনের কোড ঠিক নেই — ai-chat ফাংশনে ai-chat.ts বসানো আছে তো?)'; } catch { why = 'সুপাবেস সার্ভারে পৌঁছানো যাচ্ছে না (নেট/VPN/অ্যাড-ব্লকার/ফাংশন ডিপ্লয় হয়নি)'; } }
+      throw { code: 'NET', detail: why + ' · ' + ((e && e.message) || '') };
+    }
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) throw { code: 'SERVER', detail: 'ফাংশন পাওয়া যায়নি (404) — ai-chat নাম ঠিক আছে?' };
     if (!r.ok) throw { code: j.error || 'SERVER', detail: r.status + ' ' + (j.detail || j.message || '') };
@@ -76,6 +81,7 @@ const AI = (() => {
   async function askDirect(messages) {
     const adm = mode === 'admin' && typeof isAdmin === 'function' && isAdmin();
     const left = useQuota(adm);
+    if (mode === 'support') throw { code: 'SERVER', detail: 'সাপোর্ট চ্যাটের জন্য সুপাবেস ফাংশন লাগবে' };
     const cat = await buildCatalog(adm), lines = cat.lines, albums = [{ title: cat.albumsLine, price: 0 }];
     const system = BASE + (adm ? ADMIN_X : USER_X) + `\n\nলাইব্রেরির বই (${lines.length}টি${adm ? '; ফরম্যাট: id|নাম|লেখক|ক্যাটাগরি|দাম|অ্যালবাম|খণ্ড|পেজ সংখ্যা' : ''}):\n` + lines.join('\n') + (adm ? '\n\nঅ্যালবাম: ' + cat.albumsLine : '');
     const contents = messages.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content).slice(0, 2500) }] }));
@@ -110,6 +116,23 @@ const AI = (() => {
     if (m) { try { acts = JSON.parse(m[1]); } catch { acts = []; } }
     return { clean: text.replace(/```actions[\s\S]*?```/g, '').trim(), acts: (Array.isArray(acts) ? acts : []).filter(a => a && ALLOWED.includes(a.type)) };
   }
+  function parseTicket(text) {
+    const m = text.match(/```ticket\s*([\s\S]*?)```/); let t = null;
+    if (m) { try { const o = JSON.parse(m[1]); if (o && typeof o.summary === 'string' && o.summary.trim()) t = o.summary.trim().slice(0, 600); } catch { t = null; } }
+    return { clean: text.replace(/```ticket[\s\S]*?```/g, '').trim(), ticket: t };
+  }
+  async function sendTicket(summary, btn) {
+    const last = +(localStorage.getItem('aiTicketAt') || 0); if (Date.now() - last < 20000) { toast('একটু অপেক্ষা করে আবার পাঠান', 3000); return; }
+    btn.disabled = true; btn.textContent = '…';
+    const convo = (hist.support || []).filter(m => m.role === 'user').slice(-3).map(m => m.content).join(' | ').slice(0, 300);
+    const msg = ('[এআই সাপোর্ট] ' + summary + (convo ? '\nব্যবহারকারী লিখেছে: ' + convo : '')).slice(0, 1000);
+    try {
+      const { error } = await sb.from('book_requests').insert({ kind: 'support', title: 'AI support', author: '', message: msg, contact: '', user_email: SESSION && SESSION.user ? SESSION.user.email : '' });
+      if (error) throw error;
+      try { localStorage.setItem('aiTicketAt', String(Date.now())); } catch { /* ignore */ }
+      btn.textContent = 'পাঠানো হয়েছে ✓'; toast('আপনার বার্তা টিমের কাছে পৌঁছেছে', 3500);
+    } catch (e) { btn.disabled = false; btn.textContent = 'টিমকে জানান'; toast('পাঠানো যায়নি: ' + friendlyErr(e), 4000); }
+  }
   const titleOf = id => { const b = (BOOKS || []).find(x => String(x.id) === String(id)); return b ? b.title : id; };
   function describe(a) {
     const names = ids => (ids || []).slice(0, 4).map(titleOf).join('، ') + ((ids || []).length > 4 ? ' …+' + ((ids || []).length - 4) : '');
@@ -143,9 +166,14 @@ const AI = (() => {
     }
   }
 
-  function bubble(role, html, acts) {
+  function bubble(role, html, acts, ticket) {
     const log = $('#aiLog'); if (!log) return;
     const d = document.createElement('div'); d.className = 'ai-msg ' + role; d.innerHTML = `<div class="ai-b">${html}</div>`;
+    if (ticket) {
+      const box = document.createElement('div'); box.className = 'ai-acts';
+      box.innerHTML = `<small>সমস্যাটা টিমকে জানাতে চান? নিচের সারাংশ যাবে:</small><div class="ai-act"><span data-noi18n>${esc(ticket)}</span></div><button class="btn btn-sm btn-gold" type="button">টিমকে জানান</button>`;
+      const tb = box.querySelector('button'); tb.onclick = () => sendTicket(ticket, tb); d.appendChild(box);
+    }
     if (acts && acts.length) {
       const box = document.createElement('div'); box.className = 'ai-acts';
       box.innerHTML = `<small>এআই এই কাজগুলো প্রস্তাব করছে — অনুমোদন দিলে হবে:</small>` + acts.map((a, i) => `<div class="ai-act" data-i="${i}"><span data-noi18n>${esc(describe(a))}</span><button class="btn btn-sm btn-green" type="button">অনুমোদন</button></div>`).join('') + (acts.length > 1 ? '<button class="btn btn-sm btn-gold ai-all" type="button">সবগুলো অনুমোদন</button>' : '');
@@ -166,33 +194,34 @@ const AI = (() => {
       if (mode === 'admin' && !BOOKS && typeof loadBooks === 'function') { try { BOOKS = null; await loadBooks(true); } catch { /* ignore */ } }
       const j = await ask(h);
       if (!j || typeof j.reply !== 'string') throw { code: 'AI_FAILED', detail: 'সার্ভারের উত্তর ঠিক নয়: ' + JSON.stringify(j).slice(0, 200) };
-      const { clean, acts } = mode === 'admin' ? parseActions(j.reply) : { clean: j.reply, acts: [] };
-      h.push({ role: 'assistant', content: j.reply }); wait.remove(); bubble('ai', fmt(clean), acts);
+      const pa = mode === 'admin' ? parseActions(j.reply) : { clean: j.reply, acts: [] };
+      const pt = mode === 'support' ? parseTicket(j.reply) : { clean: pa.clean, ticket: null };
+      h.push({ role: 'assistant', content: j.reply }); wait.remove(); bubble('ai', fmt(pt.clean), pa.acts, pt.ticket);
       const l = $('#aiLeft'); if (l) l.textContent = 'আজ আর ' + String(j.left).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]) + 'টি প্রশ্ন বাকি';
     } catch (e) {
       h.pop(); if (wait) wait.remove(); console.error('AI error', e); if (!e.detail && e.message) e.detail = 'JS: ' + e.message;
-      const msg = e.code === 'NET' ? 'ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
-      bubble('ai err', esc(msg) + (e.detail && typeof isAdmin === 'function' && isAdmin() ? `<br><small data-noi18n style="opacity:.8;word-break:break-all">${esc(e.detail)}</small>` : ''));
+      const msg = e.code === 'NET' ? 'এআই সার্ভারের সাথে যোগাযোগ হচ্ছে না।' : (ERR[e.code] || ERR.SERVER);
+      bubble('ai err', esc(msg) + (e.detail && (e.code === 'NET' || (typeof isAdmin === 'function' && isAdmin())) ? `<br><small data-noi18n style="opacity:.8;word-break:break-all">${esc(e.detail)}</small>` : ''));
     }
     busy = false; const s = $('#aiSend'); if (s) s.disabled = false;
   }
 
   function render() {
     const v = $('#view'), admin = typeof isAdmin === 'function' && isAdmin();
-    if (!admin) mode = 'user';
+    if (!admin && mode === 'admin') mode = 'user';
     const h = hist[mode];
-    v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/home" aria-label="Back">${icon('left')}</a><div class="rh-mid"><strong>${mode === 'admin' ? 'অ্যাডমিন সহকারী' : 'এআই সহকারী'}</strong><small id="aiLeft">বই, ইসলামিক প্রশ্ন ও সাইট নিয়ে জিজ্ঞাসা করুন</small></div></div>
-      ${admin ? `<div class="ord-chips"><button type="button" class="chip ${mode === 'user' ? 'on' : ''}" data-m="user">পাঠক চ্যাট</button><button type="button" class="chip ${mode === 'admin' ? 'on' : ''}" data-m="admin">অ্যাডমিন সহকারী</button></div>` : ''}
+    v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/home" aria-label="Back">${icon('left')}</a><div class="rh-mid"><strong>${mode === 'admin' ? 'অ্যাডমিন সহকারী' : mode === 'support' ? 'সাপোর্ট সহকারী' : 'এআই সহকারী'}</strong><small id="aiLeft">${mode === 'support' ? 'সমস্যা বা প্রশ্ন লিখুন, আমি সাহায্য করব' : 'বই, ইসলামিক প্রশ্ন ও সাইট নিয়ে জিজ্ঞাসা করুন'}</small></div></div>
+      <div class="ord-chips"><button type="button" class="chip ${mode === 'user' ? 'on' : ''}" data-m="user">${admin ? 'পাঠক চ্যাট' : 'সাধারণ চ্যাট'}</button><button type="button" class="chip ${mode === 'support' ? 'on' : ''}" data-m="support">সাপোর্ট</button>${admin ? `<button type="button" class="chip ${mode === 'admin' ? 'on' : ''}" data-m="admin">অ্যাডমিন সহকারী</button>` : ''}</div>
       <div class="ai-wrap glass"><div id="aiLog" class="ai-log"></div>
         <div class="ai-sugg" id="aiSugg"></div>
-        <form id="aiForm" class="ai-form"><textarea id="aiIn" rows="1" maxlength="1500" placeholder="${mode === 'admin' ? 'যেমন: দামহীন বইগুলোর দাম ৫০ করো' : 'যেমন: হাদিসের ভালো বই কোনগুলো?'}"></textarea><button class="cyber-btn" id="aiSend" type="submit" aria-label="পাঠান">${icon('right', 18)}</button></form>
-        <p class="ai-note">${mode === 'admin' ? 'এআই শুধু প্রস্তাব দেয়; আপনার অনুমোদন ছাড়া কিছু বদলায় না।' : 'এআই ভুল করতে পারে। ধর্মীয় বিষয়ে আলেমের কাছ থেকে যাচাই করে নিন। স্বপ্নের ব্যাখ্যা শুধু সাধারণ ইঙ্গিত।'}</p></div>`;
+        <form id="aiForm" class="ai-form"><textarea id="aiIn" rows="1" maxlength="1500" placeholder="${mode === 'admin' ? 'যেমন: দামহীন বইগুলোর দাম ৫০ করো' : mode === 'support' ? 'আপনার সমস্যাটা লিখুন…' : 'যেমন: হাদিসের ভালো বই কোনগুলো?'}"></textarea><button class="cyber-btn" id="aiSend" type="submit" aria-label="পাঠান">${icon('right', 18)}</button></form>
+        <p class="ai-note">${mode === 'admin' ? 'এআই শুধু প্রস্তাব দেয়; আপনার অনুমোদন ছাড়া কিছু বদলায় না।' : mode === 'support' ? 'এআই সব সমস্যার সমাধান নাও দিতে পারে; না মিটলে "টিমকে জানান" বাটনে বার্তা ডেভেলপারের কাছে যাবে। পাসওয়ার্ড বা কার্ড নম্বর লিখবেন না।' : 'এআই ভুল করতে পারে। ধর্মীয় বিষয়ে আলেমের কাছ থেকে যাচাই করে নিন। স্বপ্নের ব্যাখ্যা শুধু সাধারণ ইঙ্গিত।'}</p></div>`;
     v.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => { mode = b.dataset.m; render(); }; });
     const log = $('#aiLog');
-    const hello = mode === 'admin' ? 'আসসালামু আলাইকুম! আমি আপনার সহকারী। বইয়ের নাম/ক্যাটাগরি ঠিক করা, অ্যালবামে সাজানো, দাম বসানো — যা বলবেন প্রস্তাব বানিয়ে দেব, আপনি এক ক্লিকে অনুমোদন দেবেন।' : 'আসসালামু আলাইকুম! আমি এই লাইব্রেরির সহকারী। বই খুঁজতে, ইসলামিক প্রশ্নে বা স্বপ্নের সাধারণ ইঙ্গিত জানতে লিখুন।';
+    const hello = mode === 'support' ? 'আসসালামু আলাইকুম! আমি MRM Islamic Library-র সাপোর্ট সহকারী। আপনার কী সমস্যা হচ্ছে বা কী জানতে চান, লিখুন। আমি সমাধান বলার চেষ্টা করব, না মিটলে টিমকে জানানোর ব্যবস্থা করে দেব।' : mode === 'admin' ? 'আসসালামু আলাইকুম! আমি আপনার সহকারী। বইয়ের নাম/ক্যাটাগরি ঠিক করা, অ্যালবামে সাজানো, দাম বসানো — যা বলবেন প্রস্তাব বানিয়ে দেব, আপনি এক ক্লিকে অনুমোদন দেবেন।' : 'আসসালামু আলাইকুম! আমি এই লাইব্রেরির সহকারী। বই খুঁজতে, ইসলামিক প্রশ্নে বা স্বপ্নের সাধারণ ইঙ্গিত জানতে লিখুন।';
     log.innerHTML = ''; bubble('ai', esc(hello));
-    h.forEach(m => bubble(m.role === 'user' ? 'me' : 'ai', fmt(m.role === 'user' ? m.content : parseActions(m.content).clean)));
-    const sugg = mode === 'admin' ? ['যেসব বইয়ের দাম ০ সেগুলো দেখাও', 'একই বইয়ের আলাদা খণ্ডগুলো খুঁজে অ্যালবামের প্রস্তাব দাও', 'ক্যাটাগরি অমিল আছে কি?'] : ['সিরাত নিয়ে ভালো বই কোনগুলো?', 'নামাজের গুরুত্ব সংক্ষেপে বলুন', 'আমি স্বপ্নে পানি দেখেছি, এর ইঙ্গিত কী?'];
+    h.forEach(m => bubble(m.role === 'user' ? 'me' : 'ai', fmt(m.role === 'user' ? m.content : parseTicket(parseActions(m.content).clean).clean)));
+    const sugg = mode === 'support' ? ['ভেরিফিকেশন ইমেইল আসছে না', 'পেমেন্ট করেছি কিন্তু ডাউনলোড খুলছে না', 'একটি বই/পাতায় সমস্যা পেয়েছি'] : mode === 'admin' ? ['যেসব বইয়ের দাম ০ সেগুলো দেখাও', 'একই বইয়ের আলাদা খণ্ডগুলো খুঁজে অ্যালবামের প্রস্তাব দাও', 'ক্যাটাগরি অমিল আছে কি?'] : ['সিরাত নিয়ে ভালো বই কোনগুলো?', 'নামাজের গুরুত্ব সংক্ষেপে বলুন', 'আমি স্বপ্নে পানি দেখেছি, এর ইঙ্গিত কী?'];
     $('#aiSugg').innerHTML = h.length ? '' : sugg.map(s => `<button type="button" class="chip">${s}</button>`).join('');
     $('#aiSugg').querySelectorAll('.chip').forEach(c => { c.onclick = () => { $('#aiSugg').innerHTML = ''; send(c.textContent); }; });
     const ta = $('#aiIn');
@@ -208,6 +237,6 @@ const AI = (() => {
     f.style.display = location.hash.startsWith('#/ai') ? 'none' : '';
   }
   window.addEventListener('hashchange', fab); window.addEventListener('DOMContentLoaded', fab); if (document.readyState !== 'loading') fab();
-  return { render };
+  return { render, openSupport() { mode = 'support'; } };
 })();
 function renderAI() { return AI.render(); }

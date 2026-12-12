@@ -158,7 +158,8 @@ function bindRequest(kind) {
 async function renderSupport() {
   await Site.load(); const c = Site.contact;
   const btns = linkBtn(Site.link(c.telegram, 'tg'), 'send', 'Chat on Telegram', 'btn-gold') + linkBtn(Site.link(c.email, 'mail'), 'mail', c.email, 'btn-green');
-  $('#view').innerHTML = backHead('Support') + `<div class="card center"><h3>Need help?</h3><p class="muted">Tell us about a problem, a wrong book or anything else. You can also write directly:</p><div class="stack">${btns || ''}</div></div>` + requestForm('support');
+  $('#view').innerHTML = backHead('Support') + `<div class="card center"><h3>Need help?</h3><p class="muted">Tell us about a problem, a wrong book or anything else. You can also write directly:</p><div class="stack"><a class="btn btn-green" id="aiSupBtn" href="#/ai" data-noi18n>এআই সাপোর্টের সাথে কথা বলুন</a>${btns || ''}</div></div>` + requestForm('support');
+  const sb2 = $('#aiSupBtn'); if (sb2) sb2.onclick = () => { if (typeof AI !== 'undefined') AI.openSupport(); };
   bindRequest('support');
 }
 async function renderRequest() {
