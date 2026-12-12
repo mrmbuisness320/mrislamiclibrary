@@ -220,5 +220,20 @@ const NameTools = (() => {
     if (!base) { base = full; vol = null; }
     return { title: full, base, vol, key: base.toLowerCase().replace(/[\s\-–—_.,:|()]+/g, '') };
   }
-  return { clean, parse };
+  /* second chance for names the volume parser could not match exactly: keys that start the same way belong together */
+  function mergeGroups(groups) {
+    const keys = [...groups.keys()].sort(), parent = new Map(keys.map(k => [k, k]));
+    const find = k => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+    const common = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; };
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+      const a = keys[i], b = keys[j], c = common(a, b), m = Math.min(a.length, b.length);
+      if (c < 8 || c < m * 0.7) { if (c < 4) break; continue; }
+      parent.set(find(b), find(a));
+    }
+    const out = new Map();
+    for (const k of keys) { const r = find(k); if (!out.has(r)) out.set(r, []); out.get(r).push(...groups.get(k)); }
+    for (const g of out.values()) { if (g.length > 1) { const base = g.map(x => x.base).sort((x, y) => x.length - y.length)[0]; g.forEach(x => { x.base = base; }); } }
+    return out;
+  }
+  return { clean, parse, mergeGroups };
 })();

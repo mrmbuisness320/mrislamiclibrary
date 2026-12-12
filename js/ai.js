@@ -45,12 +45,23 @@ const AI = (() => {
     return limit - n - 1;
   }
   // Key kept on the server (Supabase Edge Function "ai-chat") — the safe way. Used when js/aikey.js has no key.
+  async function buildCatalog(adm) {
+    let books = [], albums = [];
+    try { books = await loadBooks(true); albums = await loadAlbums(true); } catch { /* answer without the list */ }
+    const al = new Map(albums.map(a => [a.id, a.title]));
+    const pg = b => b.pages ? b.pages + ' পেজ' : (b.page_from ? (b.page_to - b.page_from + 1) + ' পেজ' : 'পেজ অজানা');
+    const lines = books.slice(0, 450).map(b => adm
+      ? `${b.id}|${b.title}|${b.author || '-'}|${b.category || '-'}|৳${b.price || 0}|${al.get(b.album_id) || '-'}|${b.volume || '-'}|${pg(b)}`
+      : `${b.title} — ${b.author || 'অজানা'} (${b.category || 'সাধারণ'})${al.get(b.album_id) ? ' [অ্যালবাম: ' + al.get(b.album_id) + ']' : ''}`);
+    return { lines, albumsLine: albums.map(a => `${a.title} (৳${a.price || 0})`).join(', '), total: books.length };
+  }
   async function askServer(messages) {
+    const cat = await buildCatalog(mode === 'admin' && typeof isAdmin === 'function' && isAdmin());
     const { data } = await sb.auth.getSession();
     const tok = data && data.session && data.session.access_token;
     if (!tok) throw { code: 'LOGIN_REQUIRED' };
     let r;
-    try { r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify({ mode, messages }) }); }
+    try { r = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok, apikey: CONFIG.SUPABASE_ANON_KEY }, body: JSON.stringify({ mode, messages, catalog: cat.lines.map(l => l.slice(0, 220)), albumsLine: cat.albumsLine.slice(0, 2000) }) }); }
     catch { throw { code: 'NET' }; }
     const j = await r.json().catch(() => ({}));
     if (r.status === 404) throw { code: 'SERVER', detail: 'ফাংশন পাওয়া যায়নি (404) — ai-chat নাম ঠিক আছে?' };
@@ -65,13 +76,8 @@ const AI = (() => {
   async function askDirect(messages) {
     const adm = mode === 'admin' && typeof isAdmin === 'function' && isAdmin();
     const left = useQuota(adm);
-    let books = [], albums = [];
-    try { books = await loadBooks(); albums = await loadAlbums(); } catch { /* answer without the list */ }
-    const al = new Map(albums.map(a => [a.id, a.title]));
-    const lines = books.slice(0, 450).map(b => adm
-      ? `${b.id}|${b.title}|${b.author || '-'}|${b.category || '-'}|৳${b.price || 0}|${al.get(b.album_id) || '-'}|${b.volume || '-'}`
-      : `${b.title} — ${b.author || 'অজানা'} (${b.category || 'সাধারণ'})${al.get(b.album_id) ? ' [অ্যালবাম: ' + al.get(b.album_id) + ']' : ''}`);
-    const system = BASE + (adm ? ADMIN_X : USER_X) + `\n\nলাইব্রেরির বই (${lines.length}টি${adm ? '; ফরম্যাট: id|নাম|লেখক|ক্যাটাগরি|দাম|অ্যালবাম|খণ্ড' : ''}):\n` + lines.join('\n') + (adm ? '\n\nঅ্যালবাম: ' + albums.map(a => `${a.title} (৳${a.price || 0})`).join(', ') : '');
+    const cat = await buildCatalog(adm), lines = cat.lines, albums = [{ title: cat.albumsLine, price: 0 }];
+    const system = BASE + (adm ? ADMIN_X : USER_X) + `\n\nলাইব্রেরির বই (${lines.length}টি${adm ? '; ফরম্যাট: id|নাম|লেখক|ক্যাটাগরি|দাম|অ্যালবাম|খণ্ড|পেজ সংখ্যা' : ''}):\n` + lines.join('\n') + (adm ? '\n\nঅ্যালবাম: ' + cat.albumsLine : '');
     const contents = messages.slice(-12).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content).slice(0, 2500) }] }));
     const models = [...new Set([typeof GEMINI_MODEL !== 'undefined' && GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'].filter(Boolean))];
     const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { maxOutputTokens: adm ? 2500 : 1500, temperature: 0.5 } });
@@ -198,7 +204,7 @@ const AI = (() => {
 
   /* floating button on every page except the chat itself */
   function fab() {
-    let f = $('#aiFab'); if (!f) { f = document.createElement('a'); f.id = 'aiFab'; f.href = '#/ai'; f.className = 'ai-fab'; f.setAttribute('aria-label', 'এআই সহকারী'); f.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 2l1.9 5.6L19.5 9l-5.6 1.9L12 16.5l-1.9-5.6L4.5 9l5.6-1.4z" fill="currentColor"/><path d="M18 14l.9 2.6 2.6.9-2.6.9L18 21l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" opacity=".8"/></svg>'; document.body.appendChild(f); }
+    let f = $('#aiFab'); if (!f) { f = document.createElement('a'); f.id = 'aiFab'; f.href = '#/ai'; f.className = 'ai-fab'; f.setAttribute('aria-label', 'এআই সহকারী'); f.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2l1.9 5.6L19.5 9l-5.6 1.9L12 16.5l-1.9-5.6L4.5 9l5.6-1.4z" fill="currentColor"/><path d="M18 14l.9 2.6 2.6.9-2.6.9L18 21l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" opacity=".8"/></svg><b>AI</b>'; document.body.appendChild(f); }
     f.style.display = location.hash.startsWith('#/ai') ? 'none' : '';
   }
   window.addEventListener('hashchange', fab); window.addEventListener('DOMContentLoaded', fab); if (document.readyState !== 'loading') fab();

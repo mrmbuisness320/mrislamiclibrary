@@ -97,7 +97,7 @@ async function renderAlbum(id) {
     } catch { /* offline or key problem: show what is saved */ }
   }
   v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
-      <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div></div>
+      <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div><button class="icon-btn" id="shBtn" type="button" aria-label="শেয়ার করুন"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button></div>
     ${typeof Pay !== 'undefined' && list.length && Pay.albumButtonHtml(a, list.length) ? `<div class="dl-row">${Pay.albumButtonHtml(a, list.length)}</div>` : ''}
     ${a.description ? `<p class="muted center pad">${esc(a.description)}</p>` : ''}
     ${list.length ? `<div class="alist">${list.map(b => `
@@ -107,6 +107,7 @@ async function renderAlbum(id) {
         ${icon('right', 18)}
       </a>`).join('')}</div>` : '<div class="card notice"><p>This album has no books yet.</p></div>'}`;
   if (typeof Pay !== 'undefined') Pay.bindAlbum(a, list);
+  $('#shBtn').onclick = () => shareItem(a.title, '#/library/album/' + a.id);
   window.scrollTo(0, 0);
 }
 
@@ -119,6 +120,14 @@ function friendlyErr(e) {
 }
 
 /* ---------- Reader ---------- */
+/* Share a book or album: the link opens the very same one on this website. */
+async function shareItem(title, hash) {
+  const url = location.origin + location.pathname + hash, text = title + ' — MRM Islamic Library';
+  if (navigator.share) { try { await navigator.share({ title, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('লিংক কপি হয়েছে ✓ — যাকে খুশি পাঠান'); }
+  catch { prompt('এই লিংকটি কপি করুন:', url); }
+}
+
 async function renderReader(id) {
   const v = $('#view');
   if (!sb) { v.innerHTML = notConnectedBlock(); return; }
@@ -141,6 +150,7 @@ async function renderReader(id) {
     <div class="reader-head">
       <a class="icon-btn" href="${book.album_id ? '#/library/album/' + esc(book.album_id) : '#/library'}" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(book.title)}</strong><small>${esc(book.author || '')}${book.category ? ' · ' + esc(book.category) : ''}</small></div>
+<button class="icon-btn" id="shBtn" type="button" aria-label="শেয়ার করুন"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
       ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
     ${typeof Pay !== 'undefined' && (Pay.buttonHtml(book) || alb) ? `<div class="dl-row">${Pay.buttonHtml(book)}${alb ? Pay.albumButtonHtml(alb, albBooks.length) : ''}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
@@ -148,6 +158,7 @@ async function renderReader(id) {
   const host = $('#rBody');
   bindOffline(book);
   if (typeof Pay !== 'undefined') { Pay.bindButton(book); if (alb) Pay.bindAlbum(alb, albBooks); }
+  $('#shBtn').onclick = () => shareItem(book.title, '#/read/' + book.id);
   try {
     const did = driveApiId(book.file_url) || driveId(book.file_url), hasKey = typeof driveReadKeys === 'function' && driveReadKeys().length;
     if ((book.file_type === 'drive' || book.file_type === 'pdf') && did && (hasKey || await offlineHas(book.id))) {   // Drive books are read inside the site; the key with room left is used

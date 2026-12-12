@@ -181,6 +181,8 @@ async function renderAdmin() {
     <div class="card"><h3 class="card-title">${icon('download', 18)} অর্ডার</h3><div id="ordAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
     <div class="card"><h3 class="card-title">${icon('database', 18)} পেমেন্ট মাধ্যম</h3><div id="pmAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
 
+    <div class="card"><h3 class="card-title">${icon('book', 18)} বইগুলো অ্যালবামে গোছান</h3><p class="muted small">অ্যালবামের বাইরে থাকা বইগুলোর নাম দেখে একই বইয়ের খণ্ডগুলো খুঁজে বের করবে, তারপর আপনি অনুমতি দিলে অ্যালবাম বানিয়ে খণ্ড নম্বরসহ সাজিয়ে দেবে।</p><p id="aaOut" class="small"></p><button class="btn btn-green btn-block" id="aaGo" type="button">খুঁজে দেখুন</button></div>
+    <div class="card"><h3 class="card-title">${icon('book', 18)} পেজ সংখ্যা গুনুন</h3><p class="muted small">যে বইগুলোর পেজ সংখ্যা জানা নেই, সেগুলো খুলে পেজ গুনে রাখবে (এআই দাম ঠিক করতে এটা কাজে লাগে)। একটু সময় লাগে; ইন্টারনেট চালু রাখুন।</p><p id="pgOut" class="small"></p><button class="btn btn-green btn-block" id="pgGo" type="button">পেজ গোনা শুরু করুন</button></div>
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('user', 18)} অ্যাডমিন ও অনুমতি</h3><div id="staffAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     <div class="card"><h3 class="card-title">${icon('search', 18)} এআই সহকারী</h3><p class="muted small">বইয়ের নাম, ক্যাটাগরি, অ্যালবাম ও দাম ঠিক করতে এআই প্রস্তাব দেবে; আপনি ক্লিকে অনুমোদন দেবেন।</p><a class="btn btn-green btn-block" href="#/ai">সহকারী খুলুন</a></div>
 
@@ -327,6 +329,8 @@ async function renderAdmin() {
   $('#alGo').onclick = adminCreateAlbum;
   $('#dfGo').onclick = adminImportFolder;
   $('#dvFix').onclick = adminFixDriveBooks;
+  $('#pgGo').onclick = adminCountPages;
+  $('#aaGo').onclick = adminAutoAlbums;
   $('#dfWords').value = store.get('nameWords') || '';
   adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff();
   $('#secGo').onclick = adminCreateSections;
@@ -435,7 +439,8 @@ async function importFolderSmart(fid, opt, say) {
     const p = NameTools.parse(f.name, extra), id = p.key + '|' + (p.vol ?? '');
     if (seen.has(id)) continue; seen.add(id); items.push({ f, ...p });
   }
-  const groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+  let groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+  groups = NameTools.mergeGroups(groups);
   const live = new Set(items.map(i => i.f.id));
   const { data: albs } = await sb.from('albums').select('*'); const albums = albs || [];
   const { data: allBooks, error: be } = await sb.from('books').select('*').like('file_url', '%drive/v3/files/%'); if (be) throw be;
@@ -452,6 +457,7 @@ async function importFolderSmart(fid, opt, say) {
   let n = 0, total = items.length, albumCount = 0, singles = 0;
   for (const [, g] of groups) {
     g.sort((x, y) => (x.vol ?? 1e9) - (y.vol ?? 1e9) || x.title.localeCompare(y.title, undefined, { numeric: true }));
+    if (g.length >= 2) { const used = new Set(g.map(x => x.vol).filter(v => v != null)); let nx = 1; g.forEach(x => { if (x.vol == null) { while (used.has(nx)) nx++; x._v = nx; used.add(nx); } else x._v = x.vol; }); }
     let album = null;
     if (g.length >= 2) {
       const t = g[0].base;
@@ -461,7 +467,7 @@ async function importFolderSmart(fid, opt, say) {
       albumCount++;
     } else singles++;
     for (const [i, it] of g.entries()) {
-      n++; const old = byFile.get(it.f.id), vol = album ? (it.vol ?? i + 1) : null, aid = album ? album.id : null;
+      n++; const old = byFile.get(it.f.id), vol = album ? (it._v) : null, aid = album ? album.id : null;
       if (old) {
         const upd = {}; if (old.title !== it.title) upd.title = it.title; if (old.volume !== vol) upd.volume = vol; if ((old.album_id || null) !== aid) upd.album_id = aid; if (old.drive_folder !== fid) upd.drive_folder = fid;
         if (Object.keys(upd).length) await sb.from('books').update(upd).eq('id', old.id);
@@ -755,6 +761,50 @@ function openEdit(book) {
   dlg.showModal();
 }
 
+async function adminAutoAlbums() {
+  const out = $('#aaOut'), btn = $('#aaGo'); btn.disabled = true; out.textContent = 'খোঁজা হচ্ছে…';
+  try {
+    const books = await loadBooks(true), albums = await loadAlbums(true);
+    const items = books.filter(b => !b.album_id).map(b => ({ b, ...NameTools.parse(b.title, store.get('nameWords') ? String(store.get('nameWords')).split(',') : []) }));
+    let groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
+    groups = NameTools.mergeGroups(groups);
+    const sets = [...groups.values()].filter(g => g.length >= 2);
+    if (!sets.length) { out.textContent = 'অ্যালবামে ঢোকানোর মতো একই বইয়ের একাধিক খণ্ড পাওয়া যায়নি।'; btn.disabled = false; return; }
+    const names = sets.slice(0, 15).map(g => `• ${g[0].base} (${g.length}টি খণ্ড)`).join('\n');
+    if (!confirm(`${sets.length}টি অ্যালবাম বানানো যাবে:\n\n${names}${sets.length > 15 ? '\n…' : ''}\n\nবানাবেন?`)) { out.textContent = 'বাতিল করা হয়েছে।'; btn.disabled = false; return; }
+    let made = 0, moved = 0;
+    for (const g of sets) {
+      g.sort((x, y) => (x.vol ?? 1e9) - (y.vol ?? 1e9) || x.title.localeCompare(y.title, undefined, { numeric: true }));
+      const used = new Set(g.map(x => x.vol).filter(v => v != null)); let nx = 1;
+      g.forEach(x => { if (x.vol == null) { while (used.has(nx)) nx++; x._v = nx; used.add(nx); } else x._v = x.vol; });
+      let al = albums.find(a => a.title === g[0].base);
+      if (!al) { const { data, error } = await sb.from('albums').insert({ title: g[0].base, description: '', sort: 99 }).select().single(); if (error) throw error; al = data; albums.push(al); made++; }
+      for (const it of g) { const { error } = await sb.from('books').update({ album_id: al.id, volume: it._v }).eq('id', it.b.id); if (error) throw error; moved++; }
+    }
+    BOOKS = null; ALBUMS = null; out.textContent = `হয়েছে: ${made}টি নতুন অ্যালবাম, ${moved}টি বই সাজানো হয়েছে ✓`;
+  } catch (e) { out.textContent = 'হয়নি: ' + friendlyErr(e); }
+  btn.disabled = false;
+}
+
+async function adminCountPages() {
+  const out = $('#pgOut'), btn = $('#pgGo'); btn.disabled = true;
+  try {
+    if (!window.pdfjsLib) throw new Error('PDF viewer লোড হয়নি');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+    const books = await loadBooks(true), todo = books.filter(b => !b.pages && (b.file_type === 'pdf' || b.file_type === 'drive'));
+    let done = 0, fail = 0;
+    for (const b of todo) {
+      out.textContent = `গোনা হচ্ছে… ${done + fail}/${todo.length} — ${b.title}`;
+      let n = 0;
+      if (b.page_from && b.page_to) n = b.page_to - b.page_from + 1;
+      else { try { const doc = await openPdfDoc(b); n = doc.numPages; try { doc.destroy(); } catch { /* ignore */ } } catch { n = 0; } }
+      if (n > 0) { const { error } = await sb.from('books').update({ pages: n }).eq('id', b.id); if (error) { out.textContent = 'সেভ হয়নি — supabase_update_v12.sql চালিয়েছেন? ' + friendlyErr(error); btn.disabled = false; return; } done++; } else fail++;
+    }
+    BOOKS = null; out.textContent = `শেষ: ${done}টির পেজ গোনা হয়েছে` + (fail ? `, ${fail}টি খোলা যায়নি (পরে আবার চেষ্টা করুন)` : '') + '।';
+  } catch (e) { out.textContent = 'হয়নি: ' + friendlyErr(e); }
+  btn.disabled = false;
+}
+
 async function adminDeleteMany(ids) {
   if (!ids.length) return;
   if (!can('books_delete')) { toast('বই মোছার অনুমতি আপনার নেই'); return; }
@@ -786,12 +836,12 @@ async function adminDelete(book) {
 function adminAccordion() {
   const view = $('#view');
   // which sections each permission opens; anything not listed here is developer-only
-  const SEC = { books: ['Add a book', 'Manage books', 'Views per book', 'Split one PDF', 'Album from a Google', 'Fix old Google', 'Shrink covers', 'Drive check'], albums: ['Albums'], texts: ['Ramadan', 'Site info', 'Site texts'], orders: ['অর্ডার'], requests: ['Requests'] };
+  const SEC = { books: ['অ্যালবামে গোছান', 'পেজ সংখ্যা', 'Add a book', 'Manage books', 'Views per book', 'Split one PDF', 'Album from a Google', 'Fix old Google', 'Shrink covers', 'Drive check'], albums: ['Albums'], texts: ['Ramadan', 'Site info', 'Site texts'], orders: ['অর্ডার'], requests: ['Requests'] };
   const allowed = t => isAdmin() || Object.entries(SEC).some(([p, ks]) => can(p) && ks.some(k => t.includes(k)));
   const all = $$('#view > .card').filter(c => c.querySelector('.card-title'));
   all.forEach(c => { if (!allowed(c.querySelector('.card-title').textContent)) { c.hidden = true; c.dataset.locked = '1'; } });   // kept in the page (so scripts still bind) but never shown
   const cards = all.filter(c => !c.dataset.locked);
-  const ORDER = ['অ্যাডমিন ও অনুমতি', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['অ্যালবামে গোছান', 'পেজ সংখ্যা', 'অ্যাডমিন ও অনুমতি', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
