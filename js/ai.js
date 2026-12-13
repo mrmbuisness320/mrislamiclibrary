@@ -121,17 +121,19 @@ const AI = (() => {
     if (m) { try { const o = JSON.parse(m[1]); if (o && typeof o.summary === 'string' && o.summary.trim()) t = o.summary.trim().slice(0, 600); } catch { t = null; } }
     return { clean: text.replace(/```ticket[\s\S]*?```/g, '').trim(), ticket: t };
   }
-  async function sendTicket(summary, btn) {
-    const last = +(localStorage.getItem('aiTicketAt') || 0); if (Date.now() - last < 20000) { toast('একটু অপেক্ষা করে আবার পাঠান', 3000); return; }
-    btn.disabled = true; btn.textContent = '…';
+  const ticketNo = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)]; return 'TKT-' + s; };
+  let lastTicket = '';   // avoid filing the same problem twice in one chat
+  // the system files the ticket by itself and returns its number (the AI never invents one)
+  async function fileTicket(summary) {
+    if (summary === lastTicket) return null;
+    const no = ticketNo();
     const convo = (hist.support || []).filter(m => m.role === 'user').slice(-3).map(m => m.content).join(' | ').slice(0, 300);
-    const msg = ('[এআই সাপোর্ট] ' + summary + (convo ? '\nব্যবহারকারী লিখেছে: ' + convo : '')).slice(0, 1000);
+    const msg = ('[' + no + '] ' + summary + (convo ? '\nব্যবহারকারী লিখেছে: ' + convo : '')).slice(0, 1000);
     try {
-      const { error } = await sb.from('book_requests').insert({ kind: 'support', title: 'AI support', author: '', message: msg, contact: '', user_email: SESSION && SESSION.user ? SESSION.user.email : '' });
+      const { error } = await sb.from('book_requests').insert({ kind: 'support', title: 'AI support ' + no, author: '', message: msg, contact: '', user_email: SESSION && SESSION.user ? SESSION.user.email : '' });
       if (error) throw error;
-      try { localStorage.setItem('aiTicketAt', String(Date.now())); } catch { /* ignore */ }
-      btn.textContent = 'পাঠানো হয়েছে ✓'; toast('আপনার বার্তা টিমের কাছে পৌঁছেছে', 3500);
-    } catch (e) { btn.disabled = false; btn.textContent = 'টিমকে জানান'; toast('পাঠানো যায়নি: ' + friendlyErr(e), 4000); }
+      lastTicket = summary; return no;
+    } catch (e) { console.warn('ticket failed', e); return ''; }
   }
   const titleOf = id => { const b = (BOOKS || []).find(x => String(x.id) === String(id)); return b ? b.title : id; };
   function describe(a) {
@@ -170,9 +172,9 @@ const AI = (() => {
     const log = $('#aiLog'); if (!log) return;
     const d = document.createElement('div'); d.className = 'ai-msg ' + role; d.innerHTML = `<div class="ai-b">${html}</div>`;
     if (ticket) {
-      const box = document.createElement('div'); box.className = 'ai-acts';
-      box.innerHTML = `<small>সমস্যাটা টিমকে জানাতে চান? নিচের সারাংশ যাবে:</small><div class="ai-act"><span data-noi18n>${esc(ticket)}</span></div><button class="btn btn-sm btn-gold" type="button">টিমকে জানান</button>`;
-      const tb = box.querySelector('button'); tb.onclick = () => sendTicket(ticket, tb); d.appendChild(box);
+      const box = document.createElement('div'); box.className = 'ai-acts ai-ticket';
+      box.innerHTML = ticket.no ? `<small>✓ আপনার সমস্যাটি টিমকে জানানো হয়েছে</small><div class="ai-act"><span>টিকিট নম্বর: <b data-noi18n>${esc(ticket.no)}</b></span></div><small>আমাদের টিম খুব দ্রুত আপনার সাথে যোগাযোগ করবে। নম্বরটা সংরক্ষণ করে রাখুন।</small>` : `<small>সমস্যাটি স্বয়ংক্রিয়ভাবে জানানো যায়নি। অনুগ্রহ করে সাপোর্ট পাতার ফর্ম বা টেলিগ্রামে লিখুন।</small>`;
+      d.appendChild(box);
     }
     if (acts && acts.length) {
       const box = document.createElement('div'); box.className = 'ai-acts';
@@ -196,7 +198,8 @@ const AI = (() => {
       if (!j || typeof j.reply !== 'string') throw { code: 'AI_FAILED', detail: 'সার্ভারের উত্তর ঠিক নয়: ' + JSON.stringify(j).slice(0, 200) };
       const pa = mode === 'admin' ? parseActions(j.reply) : { clean: j.reply, acts: [] };
       const pt = mode === 'support' ? parseTicket(j.reply) : { clean: pa.clean, ticket: null };
-      h.push({ role: 'assistant', content: j.reply }); wait.remove(); bubble('ai', fmt(pt.clean), pa.acts, pt.ticket);
+      let tk = null; if (pt.ticket) { const no = await fileTicket(pt.ticket); tk = no === null ? null : { no }; }
+      h.push({ role: 'assistant', content: j.reply }); wait.remove(); bubble('ai', fmt(pt.clean), pa.acts, tk);
       const l = $('#aiLeft'); if (l) l.textContent = 'আজ আর ' + String(j.left).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]) + 'টি প্রশ্ন বাকি';
     } catch (e) {
       h.pop(); if (wait) wait.remove(); console.error('AI error', e); if (!e.detail && e.message) e.detail = 'JS: ' + e.message;
@@ -215,10 +218,10 @@ const AI = (() => {
       <div class="ai-wrap glass"><div id="aiLog" class="ai-log"></div>
         <div class="ai-sugg" id="aiSugg"></div>
         <form id="aiForm" class="ai-form"><textarea id="aiIn" rows="1" maxlength="1500" placeholder="${mode === 'admin' ? 'যেমন: দামহীন বইগুলোর দাম ৫০ করো' : mode === 'support' ? 'আপনার সমস্যাটা লিখুন…' : 'যেমন: হাদিসের ভালো বই কোনগুলো?'}"></textarea><button class="cyber-btn" id="aiSend" type="submit" aria-label="পাঠান">${icon('right', 18)}</button></form>
-        <p class="ai-note">${mode === 'admin' ? 'এআই শুধু প্রস্তাব দেয়; আপনার অনুমোদন ছাড়া কিছু বদলায় না।' : mode === 'support' ? 'এআই সব সমস্যার সমাধান নাও দিতে পারে; না মিটলে "টিমকে জানান" বাটনে বার্তা ডেভেলপারের কাছে যাবে। পাসওয়ার্ড বা কার্ড নম্বর লিখবেন না।' : 'এআই ভুল করতে পারে। ধর্মীয় বিষয়ে আলেমের কাছ থেকে যাচাই করে নিন। স্বপ্নের ব্যাখ্যা শুধু সাধারণ ইঙ্গিত।'}</p></div>`;
+        <p class="ai-note">${mode === 'admin' ? 'এআই শুধু প্রস্তাব দেয়; আপনার অনুমোদন ছাড়া কিছু বদলায় না।' : mode === 'support' ? 'এআই সব সমস্যার সমাধান নাও দিতে পারে; না মিটলে এআই নিজেই টিকিট নম্বরসহ আপনার সমস্যা টিমকে জানিয়ে দেবে। পাসওয়ার্ড বা কার্ড নম্বর লিখবেন না।' : 'এআই ভুল করতে পারে। ধর্মীয় বিষয়ে আলেমের কাছ থেকে যাচাই করে নিন। স্বপ্নের ব্যাখ্যা শুধু সাধারণ ইঙ্গিত।'}</p></div>`;
     v.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => { mode = b.dataset.m; render(); }; });
     const log = $('#aiLog');
-    const hello = mode === 'support' ? 'আসসালামু আলাইকুম! আমি MRM Islamic Library-র সাপোর্ট সহকারী। আপনার কী সমস্যা হচ্ছে বা কী জানতে চান, লিখুন। আমি সমাধান বলার চেষ্টা করব, না মিটলে টিমকে জানানোর ব্যবস্থা করে দেব।' : mode === 'admin' ? 'আসসালামু আলাইকুম! আমি আপনার সহকারী। বইয়ের নাম/ক্যাটাগরি ঠিক করা, অ্যালবামে সাজানো, দাম বসানো — যা বলবেন প্রস্তাব বানিয়ে দেব, আপনি এক ক্লিকে অনুমোদন দেবেন।' : 'আসসালামু আলাইকুম! আমি এই লাইব্রেরির সহকারী। বই খুঁজতে, ইসলামিক প্রশ্নে বা স্বপ্নের সাধারণ ইঙ্গিত জানতে লিখুন।';
+    const hello = mode === 'support' ? 'আসসালামু আলাইকুম! আমি MRM Islamic Library-র সাপোর্ট সহকারী। আপনার কী সমস্যা হচ্ছে বা কী জানতে চান, লিখুন। আমি সমাধান বলার চেষ্টা করব, না মিটলে টিকিট নম্বর দিয়ে টিমকে জানিয়ে দেব, তারা দ্রুত যোগাযোগ করবে।' : mode === 'admin' ? 'আসসালামু আলাইকুম! আমি আপনার সহকারী। বইয়ের নাম/ক্যাটাগরি ঠিক করা, অ্যালবামে সাজানো, দাম বসানো — যা বলবেন প্রস্তাব বানিয়ে দেব, আপনি এক ক্লিকে অনুমোদন দেবেন।' : 'আসসালামু আলাইকুম! আমি এই লাইব্রেরির সহকারী। বই খুঁজতে, ইসলামিক প্রশ্নে বা স্বপ্নের সাধারণ ইঙ্গিত জানতে লিখুন।';
     log.innerHTML = ''; bubble('ai', esc(hello));
     h.forEach(m => bubble(m.role === 'user' ? 'me' : 'ai', fmt(m.role === 'user' ? m.content : parseTicket(parseActions(m.content).clean).clean)));
     const sugg = mode === 'support' ? ['ভেরিফিকেশন ইমেইল আসছে না', 'পেমেন্ট করেছি কিন্তু ডাউনলোড খুলছে না', 'একটি বই/পাতায় সমস্যা পেয়েছি'] : mode === 'admin' ? ['যেসব বইয়ের দাম ০ সেগুলো দেখাও', 'একই বইয়ের আলাদা খণ্ডগুলো খুঁজে অ্যালবামের প্রস্তাব দাও', 'ক্যাটাগরি অমিল আছে কি?'] : ['সিরাত নিয়ে ভালো বই কোনগুলো?', 'নামাজের গুরুত্ব সংক্ষেপে বলুন', 'আমি স্বপ্নে পানি দেখেছি, এর ইঙ্গিত কী?'];

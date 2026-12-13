@@ -118,7 +118,9 @@ const Pay = (() => {
     const m = document.createElement('div'); m.className = 'pay-modal'; document.body.appendChild(m); document.body.classList.add('modal-open');
     const close = () => { m.remove(); document.body.classList.remove('modal-open'); };
     const draw = () => {
-      const isB = cur.kind === 'binance', dollars = usd(+book.price), f = Array.isArray(cur.fields) ? cur.fields : [];
+      const isB = cur.kind === 'binance', dollars = usd(+book.price); let f = Array.isArray(cur.fields) ? cur.fields.slice() : [];
+      // Binance: the BUYER types the transaction id of the payment they sent — the site never makes one up
+      if (isB && !f.some(x => /ট্রানজেকশন|ট্রানজ্যাকশন|transaction|txid|trx/i.test(x.label))) f.push({ key: 'trx', label: 'Binance ট্রানজেকশন আইডি' });
       m.innerHTML = `<div class="pay-card glass-pop" role="dialog" aria-modal="true">
         <button class="pay-x" type="button" aria-label="বন্ধ">✕</button>
         <h3>${BOLT} ডাউনলোড আনলক করুন</h3>
@@ -128,8 +130,7 @@ const Pay = (() => {
         <div class="pay-info">
           ${cur.account ? `<div class="pay-acc"><small>${isB ? 'Binance UID' : 'নম্বর'}</small><strong data-noi18n>${esc(cur.account)}</strong><button type="button" class="pay-copy" data-copy="${esc(cur.account)}">কপি</button></div>` : '<p class="muted small">অ্যাডমিন এখনো নম্বর বসাননি।</p>'}
           ${cur.note ? `<p class="pay-note">${esc(cur.note)}</p>` : ''}
-          ${isB ? `<p class="pay-note">ঠিক <b>$${bn(dollars.toFixed(2))}</b> পাঠান (ফি আপনি বহন করবেন)। পেমেন্টের নোটে এই অর্ডার আইডি লিখে দিন:</p>
-            <div class="pay-acc"><small>অর্ডার আইডি</small><strong data-noi18n>${ono}</strong><button type="button" class="pay-copy" data-copy="${ono}">কপি</button></div>` : `<p class="pay-note">ঠিক <b>${money(book.price)}</b> পাঠান, তারপর নিচের তথ্য দিয়ে সাবমিট করুন।</p>`}
+          ${isB ? `<p class="pay-note">ঠিক <b>$${bn(dollars.toFixed(2))}</b> পাঠান (ফি আপনি বহন করবেন)। ডলার পাঠানোর পর Binance থেকে পাওয়া <b>ট্রানজেকশন আইডি</b> ও আপনার <b>UID</b> নিচে লিখে সাবমিট করুন।</p>` : `<p class="pay-note">ঠিক <b>${money(book.price)}</b> পাঠান, তারপর নিচের তথ্য দিয়ে সাবমিট করুন।</p>`}
         </div>
         <form class="pay-form" id="payForm">
           ${f.map(x => `<label class="field"><span>${esc(x.label)}</span><input data-k="${esc(x.label)}" required autocomplete="off"></label>`).join('')}
@@ -144,7 +145,7 @@ const Pay = (() => {
         const fields = {}; let bad = '';
         m.querySelectorAll('#payForm input[data-k]').forEach(i => { const v = i.value.trim(); if (v.length < 3) bad = i.dataset.k; fields[i.dataset.k] = v; });
         if (bad) { err.textContent = '“' + bad + '” সঠিকভাবে দিন'; return; }
-        if (isB) { fields['অর্ডার আইডি'] = ono; fields['ডলার'] = '$' + dollars.toFixed(2); }
+        if (isB) fields['ডলার'] = '$' + dollars.toFixed(2);
         btn.disabled = true; err.textContent = '';
         try {
           const { error } = await sb.from('orders').insert({ order_no: ono, user_email: SESSION.user.email, book_id: book.isAlbum ? null : book.id, album_id: book.isAlbum ? book.id : null, book_title: (book.isAlbum ? 'অ্যালবাম: ' : '') + book.title, amount: +book.price, method_id: cur.id, method_name: cur.name, fields, status: 'pending' });
