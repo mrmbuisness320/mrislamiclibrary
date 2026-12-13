@@ -32,8 +32,10 @@ const AI = (() => {
  {"type":"set_category","book_ids":["id"],"category":"হাদিস"},
  {"type":"move_to_album","book_ids":["id"],"album_title":"অ্যালবামের নাম"},
  {"type":"remove_from_album","book_ids":["id"]},
- {"type":"set_album_price","album_title":"অ্যালবামের নাম","price":300}]
+ {"type":"set_album_price","album_title":"অ্যালবামের নাম","price":300},
+ {"type":"teach","kind":"qa","question":"প্রশ্ন","answer":"উত্তর"}]
 \`\`\`
+teach: অ্যাডমিন "এটা শিখে নাও / মনে রাখো / এই প্রশ্নে এই উত্তর দেবে" বললে teach দাও। kind = qa (question লাগবে) | rule | note | support | books (এগুলোতে question ফাঁকা)।
 শুধু এই ধরনগুলো ব্যবহার করো; বই মোছা বা অর্ডার অনুমোদনের অ্যাকশন কখনো দেবে না। book_ids অবশ্যই নিচের তালিকার আসল id হতে হবে। অ্যাকশন ছাড়া শুধু কথা হলে কোড ব্লক দিও না।`;
 
   const today = () => new Date().toISOString().slice(0, 10);
@@ -110,7 +112,7 @@ const AI = (() => {
   }
 
   /* ----- admin actions: only these, only after a click ----- */
-  const ALLOWED = ['set_price', 'rename', 'set_author', 'set_category', 'move_to_album', 'remove_from_album', 'set_album_price'];
+  const ALLOWED = ['teach', 'set_price', 'rename', 'set_author', 'set_category', 'move_to_album', 'remove_from_album', 'set_album_price'];
   function parseActions(text) {
     const m = text.match(/```actions\s*([\s\S]*?)```/); let acts = [];
     if (m) { try { acts = JSON.parse(m[1]); } catch { acts = []; } }
@@ -139,6 +141,7 @@ const AI = (() => {
   function describe(a) {
     const names = ids => (ids || []).slice(0, 4).map(titleOf).join('، ') + ((ids || []).length > 4 ? ' …+' + ((ids || []).length - 4) : '');
     switch (a.type) {
+      case 'teach': return `এআই-কে শেখান (${(typeof Brain !== 'undefined' && Brain.KINDS[a.kind] ? Brain.KINDS[a.kind].name : a.kind)}): ${a.question ? '“' + a.question + '” → ' : ''}“${String(a.answer || '').slice(0, 120)}”`;
       case 'set_price': return `দাম ৳${a.price} — ${names(a.book_ids)}`;
       case 'rename': return `নাম বদল: “${titleOf(a.book_id)}” → “${a.title}”`;
       case 'set_author': return `লেখক “${a.author}” — ${names(a.book_ids)}`;
@@ -152,6 +155,7 @@ const AI = (() => {
     const ids = (a.book_ids || []).map(String);
     const upd = async patch => { const { error } = await sb.from('books').update(patch).in('id', ids); if (error) throw error; };
     switch (a.type) {
+      case 'teach': { if (typeof Brain === 'undefined') throw new Error('ব্রেন মডিউল নেই'); await Brain.save({ kind: a.kind, question: a.question, answer: a.answer }); return; }
       case 'set_price': if (!(+a.price >= 0)) throw new Error('দাম ঠিক নয়'); return upd({ price: +a.price });
       case 'rename': { const t = String(a.title || '').trim(); if (!t) throw new Error('নাম খালি'); const { error } = await sb.from('books').update({ title: t }).eq('id', a.book_id); if (error) throw error; return; }
       case 'set_author': return upd({ author: String(a.author || '').trim() });
@@ -215,11 +219,13 @@ const AI = (() => {
     const h = hist[mode];
     v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/home" aria-label="Back">${icon('left')}</a><div class="rh-mid"><strong>${mode === 'admin' ? 'অ্যাডমিন সহকারী' : mode === 'support' ? 'সাপোর্ট সহকারী' : 'এআই সহকারী'}</strong><small id="aiLeft">${mode === 'support' ? 'সমস্যা বা প্রশ্ন লিখুন, আমি সাহায্য করব' : 'বই, ইসলামিক প্রশ্ন ও সাইট নিয়ে জিজ্ঞাসা করুন'}</small></div></div>
       <div class="ord-chips"><button type="button" class="chip ${mode === 'user' ? 'on' : ''}" data-m="user">${admin ? 'পাঠক চ্যাট' : 'সাধারণ চ্যাট'}</button><button type="button" class="chip ${mode === 'support' ? 'on' : ''}" data-m="support">সাপোর্ট</button>${admin ? `<button type="button" class="chip ${mode === 'admin' ? 'on' : ''}" data-m="admin">অ্যাডমিন সহকারী</button>` : ''}</div>
+      ${mode === 'admin' ? '<div id="aiBrainMini" class="brain-mini"></div>' : ''}
       <div class="ai-wrap glass"><div id="aiLog" class="ai-log"></div>
         <div class="ai-sugg" id="aiSugg"></div>
         <form id="aiForm" class="ai-form"><textarea id="aiIn" rows="1" maxlength="1500" placeholder="${mode === 'admin' ? 'যেমন: দামহীন বইগুলোর দাম ৫০ করো' : mode === 'support' ? 'আপনার সমস্যাটা লিখুন…' : 'যেমন: হাদিসের ভালো বই কোনগুলো?'}"></textarea><button class="cyber-btn" id="aiSend" type="submit" aria-label="পাঠান">${icon('right', 18)}</button></form>
         <p class="ai-note">${mode === 'admin' ? 'এআই শুধু প্রস্তাব দেয়; আপনার অনুমোদন ছাড়া কিছু বদলায় না।' : mode === 'support' ? 'এআই সব সমস্যার সমাধান নাও দিতে পারে; না মিটলে এআই নিজেই টিকিট নম্বরসহ আপনার সমস্যা টিমকে জানিয়ে দেবে। পাসওয়ার্ড বা কার্ড নম্বর লিখবেন না।' : 'এআই ভুল করতে পারে। ধর্মীয় বিষয়ে আলেমের কাছ থেকে যাচাই করে নিন। স্বপ্নের ব্যাখ্যা শুধু সাধারণ ইঙ্গিত।'}</p></div>`;
     v.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => { mode = b.dataset.m; render(); }; });
+    if (mode === 'admin' && typeof Brain !== 'undefined') { const mb = $('#aiBrainMini'); if (mb) Brain.mini(mb); }
     const log = $('#aiLog');
     const hello = mode === 'support' ? 'আসসালামু আলাইকুম! আমি MRM Islamic Library-র সাপোর্ট সহকারী। আপনার কী সমস্যা হচ্ছে বা কী জানতে চান, লিখুন। আমি সমাধান বলার চেষ্টা করব, না মিটলে টিকিট নম্বর দিয়ে টিমকে জানিয়ে দেব, তারা দ্রুত যোগাযোগ করবে।' : mode === 'admin' ? 'আসসালামু আলাইকুম! আমি আপনার সহকারী। বইয়ের নাম/ক্যাটাগরি ঠিক করা, অ্যালবামে সাজানো, দাম বসানো — যা বলবেন প্রস্তাব বানিয়ে দেব, আপনি এক ক্লিকে অনুমোদন দেবেন।' : 'আসসালামু আলাইকুম! আমি এই লাইব্রেরির সহকারী। বই খুঁজতে, ইসলামিক প্রশ্নে বা স্বপ্নের সাধারণ ইঙ্গিত জানতে লিখুন।';
     log.innerHTML = ''; bubble('ai', esc(hello));

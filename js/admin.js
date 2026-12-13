@@ -183,6 +183,7 @@ async function renderAdmin() {
 
     <div class="card"><h3 class="card-title">${icon('book', 18)} বইগুলো অ্যালবামে গোছান</h3><p class="muted small">অ্যালবামের বাইরে থাকা বইগুলোর নাম দেখে একই বইয়ের খণ্ডগুলো খুঁজে বের করবে, তারপর আপনি অনুমতি দিলে অ্যালবাম বানিয়ে খণ্ড নম্বরসহ সাজিয়ে দেবে।</p><p id="aaOut" class="small"></p><button class="btn btn-green btn-block" id="aaGo" type="button">খুঁজে দেখুন</button></div>
     <div class="card"><h3 class="card-title">${icon('book', 18)} পেজ সংখ্যা গুনুন</h3><p class="muted small">যে বইগুলোর পেজ সংখ্যা জানা নেই, সেগুলো খুলে পেজ গুনে রাখবে (এআই দাম ঠিক করতে এটা কাজে লাগে)। একটু সময় লাগে; ইন্টারনেট চালু রাখুন।</p><p id="pgOut" class="small"></p><button class="btn btn-green btn-block" id="pgGo" type="button">পেজ গোনা শুরু করুন</button></div>
+    ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('database', 18)} এআই ব্রেন (এআই-কে শেখান)</h3><div id="brainAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('user', 18)} অ্যাডমিন ও অনুমতি</h3><div id="staffAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     <div class="card"><h3 class="card-title">${icon('search', 18)} এআই সহকারী</h3><p class="muted small">বইয়ের নাম, ক্যাটাগরি, অ্যালবাম ও দাম ঠিক করতে এআই প্রস্তাব দেবে; আপনি ক্লিকে অনুমোদন দেবেন।</p><a class="btn btn-green btn-block" href="#/ai">সহকারী খুলুন</a></div>
 
@@ -332,7 +333,7 @@ async function renderAdmin() {
   $('#pgGo').onclick = adminCountPages;
   $('#aaGo').onclick = adminAutoAlbums;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff();
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff(); if (typeof Brain !== 'undefined') Brain.admin();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -841,7 +842,7 @@ function adminAccordion() {
   const all = $$('#view > .card').filter(c => c.querySelector('.card-title'));
   all.forEach(c => { if (!allowed(c.querySelector('.card-title').textContent)) { c.hidden = true; c.dataset.locked = '1'; } });   // kept in the page (so scripts still bind) but never shown
   const cards = all.filter(c => !c.dataset.locked);
-  const ORDER = ['অ্যালবামে গোছান', 'পেজ সংখ্যা', 'অ্যাডমিন ও অনুমতি', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['অ্যালবামে গোছান', 'পেজ সংখ্যা', 'অ্যাডমিন ও অনুমতি', 'এআই ব্রেন', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
