@@ -632,3 +632,20 @@ body.modal-open { overflow: hidden; }
 .br-b button { font: inherit; font-size: .74rem; padding: 3px 9px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
 .br-q { font-weight: 600; margin: 6px 0 2px; }
 .br-a { margin: 2px 0 0; font-size: .88rem; color: var(--muted); white-space: pre-wrap; }
+
+/* ---- Android app page ---- */
+.app-card { padding: 18px; border-radius: 20px; display: grid; gap: 12px; text-align: center; }
+.app-ic { width: 60px; height: 60px; margin: 0 auto; border-radius: 18px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #0b5d3f, #1f8a60); box-shadow: 0 8px 22px rgba(11,93,63,.35); }
+.app-feat { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; }
+.app-feat li { background: var(--gold4); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; display: grid; }
+.app-feat small { color: var(--muted); }
+.app-steps { text-align: left; padding-left: 20px; display: grid; gap: 6px; }
+
+/* ---- library sections ---- */
+.sec-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.sec-tabs::-webkit-scrollbar { display: none; }
+.sec-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px; font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 99px; color: var(--ink); background: #fff; border: 1.5px solid var(--line); box-shadow: 0 2px 8px rgba(20,41,31,.06); }
+.sec-tab small { font-size: .72rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--gold4); color: var(--muted); }
+.sec-tab.on { color: #fff; background: linear-gradient(135deg, #0b5d3f, #1f8a60); border-color: var(--gold); box-shadow: 0 0 0 2px rgba(230,198,90,.45), 0 6px 16px rgba(11,93,63,.3); }
+.sec-tab.on small { background: rgba(255,255,255,.22); color: #fff; }
+.sec-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin-bottom: 8px; }
