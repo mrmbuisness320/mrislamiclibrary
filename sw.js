@@ -1,8 +1,8 @@
 /* Service worker — makes the site installable and lets it work offline */
-const VERSION = 'mrm-islamic-v25';
+const VERSION = 'mrm-islamic-v27';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.json',
-  'js/config.js', 'js/util.js', 'js/drivekey.js', 'js/prayer.js', 'js/alerts.js', 'js/pages.js', 'js/pay.js', 'js/staff.js', 'js/brain.js', 'js/aikey.js', 'js/ai.js', 'js/i18n.js', 'js/scene.js', 'js/scene3d.js', 'js/photo.js', 'images/hero.jpg', 'images/hero-rise.jpg', 'images/hero-set.jpg', 'images/hero-night.jpg', 'images/hero-lights.png', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
+  'js/config.js', 'js/util.js', 'js/drivekey.js', 'js/prayer.js', 'js/alerts.js', 'js/pages.js', 'js/pay.js', 'js/staff.js', 'js/brain.js', 'js/native.js', 'js/aikey.js', 'js/ai.js', 'js/i18n.js', 'js/scene.js', 'js/scene3d.js', 'js/photo.js', 'images/hero.jpg', 'images/hero-rise.jpg', 'images/hero-set.jpg', 'images/hero-night.jpg', 'images/hero-lights.png', 'js/profile.js', 'js/qibla.js', 'js/quran.js', 'js/library.js', 'js/admin.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'
 ];
 
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname.endsWith('googleapis.com') && url.pathname.startsWith('/drive')) return;   // big book files: never cache here
-  if (req.headers.has('range')) return;
+  if (req.headers.has('range') || url.pathname.endsWith('.apk')) return;   // big files: never cache
   if (url.hostname.endsWith('supabase.co') || url.hostname.endsWith('supabase.in')) return; // always live
 
   // Your own files: network first (so edits show up), cache when offline
