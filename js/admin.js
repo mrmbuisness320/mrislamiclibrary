@@ -109,7 +109,7 @@ async function renderAdmin() {
   v.innerHTML = pageHead('Admin panel', 'Signed in as ' + SESSION.user.email) + loadingBlock('Loading dashboard…');
   let books, albums = [], views = 0, users = null, recent = [];
   try {
-    books = await loadBooks(true); albums = await loadAlbums(true);
+    books = await loadBooks(true); albums = await loadAlbums(true); await loadSections(true);
     const r = await sb.from('site_stats').select('total_views').eq('id', 1).maybeSingle();
     views = r.data ? Number(r.data.total_views) || 0 : 0;
     try {
@@ -183,6 +183,7 @@ async function renderAdmin() {
 
     <div class="card"><h3 class="card-title">${icon('book', 18)} বইগুলো অ্যালবামে গোছান</h3><p class="muted small">অ্যালবামের বাইরে থাকা বইগুলোর নাম দেখে একই বইয়ের খণ্ডগুলো খুঁজে বের করবে, তারপর আপনি অনুমতি দিলে অ্যালবাম বানিয়ে খণ্ড নম্বরসহ সাজিয়ে দেবে।</p><p id="aaOut" class="small"></p><button class="btn btn-green btn-block" id="aaGo" type="button">খুঁজে দেখুন</button></div>
     <div class="card"><h3 class="card-title">${icon('book', 18)} পেজ সংখ্যা গুনুন</h3><p class="muted small">যে বইগুলোর পেজ সংখ্যা জানা নেই, সেগুলো খুলে পেজ গুনে রাখবে (এআই দাম ঠিক করতে এটা কাজে লাগে)। একটু সময় লাগে; ইন্টারনেট চালু রাখুন।</p><p id="pgOut" class="small"></p><button class="btn btn-green btn-block" id="pgGo" type="button">পেজ গোনা শুরু করুন</button></div>
+    ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('books', 18)} লাইব্রেরির সেকশন</h3><div id="secAdmin"></div></div>` : ''}
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('database', 18)} এআই ব্রেন (এআই-কে শেখান)</h3><div id="brainAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('user', 18)} অ্যাডমিন ও অনুমতি</h3><div id="staffAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
     <div class="card"><h3 class="card-title">${icon('search', 18)} এআই সহকারী</h3><p class="muted small">বইয়ের নাম, ক্যাটাগরি, অ্যালবাম ও দাম ঠিক করতে এআই প্রস্তাব দেবে; আপনি ক্লিকে অনুমোদন দেবেন।</p><a class="btn btn-green btn-block" href="#/ai">সহকারী খুলুন</a></div>
@@ -230,6 +231,7 @@ async function renderAdmin() {
       <h3 class="card-title">${icon('books', 18)} Album from a Google Drive folder</h3>
       <p class="muted small">Put all volumes (PDF) of a book in one Drive folder, set the folder to “Anyone with the link – Viewer”, paste the link here. Files with the same name (Part 1, Part 2 …) become one album; different names become separate books. Website names and “copy” are cut from the names; the cover is the first page. People read it inside the site.</p>
       <label class="field"><span>Drive folder link</span><input id="dfUrl" placeholder="https://drive.google.com/drive/folders/…"></label>
+      <label class="field"><span>সেকশন <small class="muted">(এই ফোল্ডারের সব বই এই ভাগে ঢুকবে; চাকরি/সাধারণে অ্যালবাম হয় না, সরাসরি তালিকা)</small></span>${secSelect('dfSec')}</label>
       <div class="two"><label class="field"><span>Category</span><input id="dfCat" placeholder="e.g. Hadith"></label>
         <label class="field"><span>Author (optional)</span><input id="dfAuthor"></label></div>
       <label class="field"><span>প্রতিটি বইয়ের ডাউনলোড মূল্য (৳)</span><input id="dfPrice" type="number" min="0" value="0"></label>
@@ -267,6 +269,7 @@ async function renderAdmin() {
           <label class="field"><span>Author</span><input type="text" id="fAuthor" placeholder="Author name"></label>
           <label class="field"><span>Category</span><input type="text" id="fCat" list="catList" placeholder="Seerah, Hadith, Fiqh…" value="General"><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
         </div>
+        <label class="field"><span>সেকশন <small class="muted">(লাইব্রেরির কোন ভাগে দেখাবে)</small></span>${secSelect('fSec', store.get('libSec'))}</label>
         <div class="two"><label class="field"><span>Album <small class="muted">(optional)</small></span><select id="fAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
           <label class="field"><span>Volume no. <small class="muted">(optional)</small></span><input type="number" id="fVol" min="1" placeholder="1"></label></div>
         <label class="field"><span>ডাউনলোড মূল্য (৳) <small class="muted">(০ = ডাউনলোড বন্ধ)</small></span><input type="number" id="fPrice" min="0" step="1" value="0"></label>
@@ -290,11 +293,13 @@ async function renderAdmin() {
         <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button>
         <select id="bkMoveTo"><option value="">অ্যালবামে ঢোকাতে বেছে নিন…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
         <button class="btn btn-sm btn-green" id="bkMove" type="button" disabled>অ্যালবামে ঢোকান</button>
-        <button class="btn btn-sm" id="bkOut" type="button" disabled>অ্যালবাম থেকে বের করুন</button></div>` : ''}
+        <button class="btn btn-sm" id="bkOut" type="button" disabled>অ্যালবাম থেকে বের করুন</button>
+        <select id="bkSecTo"><option value="">সেকশন বেছে নিন…</option>${(SECTIONS || []).map(x => `<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('')}</select>
+        <button class="btn btn-sm btn-green" id="bkSec" type="button" disabled>সেকশনে সরান</button></div>` : ''}
       ${books.length ? books.map(b => `<div class="mrow" data-id="${esc(b.id)}">
         <label class="m-chk"><input type="checkbox" class="bk-sel" value="${esc(b.id)}" aria-label="Select"></label>
         <div class="m-cover"><div class="cover">${coverHtml(b)}</div></div>
-        <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')}</small>
+        <div class="m-mid"><strong>${esc(b.title)}</strong><small>${esc(b.author || '—')} · ${esc(b.category || 'General')} · <b>${esc(secCfg(secKey(b)).name)}</b></small>
           <small>${esc((b.file_type || '').toUpperCase())}${b.page_from ? ' · pages ' + b.page_from + '–' + b.page_to : ''}${b.album_id && albums.find(a => a.id === b.album_id) ? ' · ' + esc(albums.find(a => a.id === b.album_id).title) : ''} · ${fmtBytes((b.file_size || 0) + (b.cover_size || 0))} · ${fmtNum(b.views)} views · ${+b.price > 0 ? '৳' + b.price : 'ডাউনলোড বন্ধ'}</small></div>
         <div class="m-act"><button class="icon-btn" data-act="edit" aria-label="Edit">${icon('edit', 18)}</button>
           <button class="icon-btn danger" data-act="del" aria-label="Delete" ${can('books_delete') ? '' : 'hidden'}>${icon('trash', 18)}</button></div></div>`).join('') : '<p class="muted">No books yet.</p>'}
@@ -305,6 +310,7 @@ async function renderAdmin() {
       <label class="field"><span>Title</span><input id="eTitle" required></label>
       <div class="two"><label class="field"><span>Author</span><input id="eAuthor"></label>
         <label class="field"><span>Category</span><input id="eCat" list="catList"></label></div>
+      <label class="field"><span>সেকশন</span>${secSelect('eSec')}</label>
       <div class="two"><label class="field"><span>Album</span><select id="eAlbum"><option value="">— none —</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select></label>
         <label class="field"><span>Volume no.</span><input type="number" id="eVol" min="1"></label></div>
       <label class="field"><span>ডাউনলোড মূল্য (৳) <small class="muted">(০ = বন্ধ)</small></span><input type="number" id="ePrice" min="0"></label>
@@ -333,7 +339,7 @@ async function renderAdmin() {
   $('#pgGo').onclick = adminCountPages;
   $('#aaGo').onclick = adminAutoAlbums;
   $('#dfWords').value = store.get('nameWords') || '';
-  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff(); if (typeof Brain !== 'undefined') Brain.admin();
+  adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff(); adminSections(); if (typeof Brain !== 'undefined') Brain.admin();
   $('#secGo').onclick = adminCreateSections;
   $$('[data-pre]').forEach(b => b.onclick = () => { $('#secLines').value = PROPHET_PRESETS[b.dataset.pre]; $('#secCat').value = 'Prophets'; });
   $$('[data-al]').forEach(b => b.onclick = async () => {
@@ -344,7 +350,7 @@ async function renderAdmin() {
   });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
   const sels = () => $$('.bk-sel'), chosen = () => sels().filter(c => c.checked);
-  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkMove').disabled = !n; $('#bkOut').disabled = !n; } };
+  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkMove').disabled = !n; $('#bkSec').disabled = !n; $('#bkOut').disabled = !n; } };
   if ($('#bkAll')) {
     $('#bkAll').onchange = e => { sels().forEach(c => { c.checked = e.target.checked; }); upd(); };
     $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
@@ -358,6 +364,12 @@ async function renderAdmin() {
       toast(albumId ? 'অ্যালবামে ঢুকেছে ✓' : 'অ্যালবাম থেকে বেরিয়েছে ✓'); BOOKS = null; renderAdmin();
     };
     $('#bkMove').onclick = () => { const a = $('#bkMoveTo').value; if (!a) { toast('আগে অ্যালবাম বেছে নিন'); return; } moveBooks(a); };
+    $('#bkSec').onclick = async () => {
+      const k = $('#bkSecTo').value; if (!k) { toast('আগে সেকশন বেছে নিন'); return; }
+      const cfg = secCfg(k), patch = { section: k }; if (cfg.albums === false) { patch.album_id = null; patch.volume = null; }
+      const { error } = await sb.from('books').update(patch).in('id', chosen().map(c => c.value));
+      toast(error ? 'হয়নি: ' + friendlyErr(error) : '“' + cfg.name + '” সেকশনে সরানো হয়েছে ✓'); if (!error) { BOOKS = null; renderAdmin(); }
+    };
     $('#bkOut').onclick = () => { if (confirm('নির্বাচিত বইগুলো অ্যালবাম থেকে বের করবেন? (বই মুছবে না)')) moveBooks(null); };
     $('#bkPrice').onclick = async () => {
       const v = prompt('নির্বাচিত ' + chosen().length + 'টি বইয়ের ডাউনলোড মূল্য (৳) — ০ দিলে ডাউনলোড বন্ধ:', '50'); if (v === null) return;
@@ -431,7 +443,7 @@ async function driveList(folderId) {
 }
 /* Folder → smart import: same base name (Part 1, Part 2 …) = one album, different names = separate books */
 async function importFolderSmart(fid, opt, say) {
-  const extra = opt.words || [];
+  const extra = opt.words || [], sec = opt.section || 'islamic', noAlb = secCfg(sec).albums === false;   // job / general sections: plain list, no albums
   const files = await driveList(fid);
   if (!files.length) throw new Error('No PDF files found in that folder. Check it is shared as “Anyone with the link”.');
   // clean names, drop duplicate copies
@@ -441,7 +453,7 @@ async function importFolderSmart(fid, opt, say) {
     if (seen.has(id)) continue; seen.add(id); items.push({ f, ...p });
   }
   let groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
-  groups = NameTools.mergeGroups(groups);
+  groups = noAlb ? new Map(items.map((it, i) => ['f' + i, [it]])) : NameTools.mergeGroups(groups);
   const live = new Set(items.map(i => i.f.id));
   const { data: albs } = await sb.from('albums').select('*'); const albums = albs || [];
   const { data: allBooks, error: be } = await sb.from('books').select('*').like('file_url', '%drive/v3/files/%'); if (be) throw be;
@@ -464,13 +476,13 @@ async function importFolderSmart(fid, opt, say) {
       const t = g[0].base;
       album = albums.find(a => myAlbum(a) && a.title === t) || albums.find(a => a.title === t && !a.drive_folder);
       if (album && !album.drive_folder) { await sb.from('albums').update({ drive_folder: fid }).eq('id', album.id); album.drive_folder = fid; }
-      if (!album) { const { data, error } = await sb.from('albums').insert({ title: t, description: '', sort: 99, drive_folder: fid }).select().single(); if (error) throw error; album = data; albums.push(album); }
+      if (!album) { const { data, error } = await sb.from('albums').insert({ title: t, description: '', sort: 99, drive_folder: fid, section: sec }).select().single(); if (error) throw error; album = data; albums.push(album); }
       albumCount++;
     } else singles++;
     for (const [i, it] of g.entries()) {
       n++; const old = byFile.get(it.f.id), vol = album ? (it._v) : null, aid = album ? album.id : null;
       if (old) {
-        const upd = {}; if (old.title !== it.title) upd.title = it.title; if (old.volume !== vol) upd.volume = vol; if ((old.album_id || null) !== aid) upd.album_id = aid; if (old.drive_folder !== fid) upd.drive_folder = fid;
+        const upd = {}; if (old.title !== it.title) upd.title = it.title; if (old.volume !== vol) upd.volume = vol; if ((old.album_id || null) !== aid) upd.album_id = aid; if (old.drive_folder !== fid) upd.drive_folder = fid; if ((old.section || 'islamic') !== sec) upd.section = sec;
         if (Object.keys(upd).length) await sb.from('books').update(upd).eq('id', old.id);
         continue;
       }
@@ -479,7 +491,7 @@ async function importFolderSmart(fid, opt, say) {
       try { cover = await Promise.race([pdfCover({ url }), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 90000))]); } catch { cover = null; }
       if (!cover) cover = await generateCover(it.title, opt.author || '');
       const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
-      const { error } = await sb.from('books').insert({ title: it.title, author: opt.author || '', category: opt.category || 'General', file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: aid, volume: vol, drive_folder: fid, price: +opt.price || 0 });
+      const { error } = await sb.from('books').insert({ title: it.title, author: opt.author || '', category: opt.category || 'General', section: sec, file_url: url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size, album_id: aid, volume: vol, drive_folder: fid, price: +opt.price || 0 });
       if (error) throw error; added++;
     }
   }
@@ -500,7 +512,7 @@ window.driveSync = { driveList, folderIdOf };
 async function rememberFolder(fid, opts) {
   try {
     const { data } = await sb.from('site_settings').select('value').eq('key', 'folders').maybeSingle();
-    const v = (data && data.value) || {}; v[fid] = { author: opts.author || '', category: opts.category || '', words: opts.words || [], price: +opts.price || 0 };
+    const v = (data && data.value) || {}; v[fid] = { author: opts.author || '', category: opts.category || '', section: opts.section || 'islamic', words: opts.words || [], price: +opts.price || 0 };
     await sb.from('site_settings').upsert({ key: 'folders', value: v });
   } catch { /* table not ready */ }
 }
@@ -541,7 +553,7 @@ async function autoSyncFolders(force) {
     let added = 0, removed = 0;
     for (const fid of ids) {
       const o = saved[fid] || {};
-      try { const r = await importFolderSmart(fid, { author: o.author || '', category: o.category || '', words: o.words && o.words.length ? o.words : words, price: +o.price || 0 }, () => {}); added += r.added; removed += r.removed; } catch { /* folder empty or not reachable: leave as is */ }
+      try { const r = await importFolderSmart(fid, { author: o.author || '', category: o.category || '', section: o.section || 'islamic', words: o.words && o.words.length ? o.words : words, price: +o.price || 0 }, () => {}); added += r.added; removed += r.removed; } catch { /* folder empty or not reachable: leave as is */ }
     }
     if (added || removed) { BOOKS = null; toast(`Drive folders updated: ${added} new, ${removed} removed ✓`, 5000); if (/^#\/(library|admin)/.test(location.hash)) route(); }
   } finally { autoSyncing = false; }
@@ -556,8 +568,8 @@ async function adminImportFolder() {
   try {
     const words = $('#dfWords').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean); store.set('nameWords', words.join(', '));
     say('Reading the folder…');
-    const r = await importFolderSmart(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words, price: +$('#dfPrice').value || 0 }, say);
-    rememberFolder(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), words, price: +$('#dfPrice').value || 0 });
+    const r = await importFolderSmart(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), section: $('#dfSec').value, words, price: +$('#dfPrice').value || 0 }, say);
+    rememberFolder(fid, { author: $('#dfAuthor').value.trim(), category: $('#dfCat').value.trim(), section: $('#dfSec').value, words, price: +$('#dfPrice').value || 0 });
     st.textContent = `Done: ${r.albumCount} albums + ${r.singles} single books (${r.total} files). New: ${r.added}, removed: ${r.removed}.`;
     toast('Folder imported ✓', 4000); BOOKS = null; renderAdmin();
   } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
@@ -659,7 +671,7 @@ async function adminCreateSections() {
       say(`Making ${i + 1} of ${rows.length}: ${r[0]}…`);
       const cover = await generateCover(r[0], parent.author || '');
       const path = `covers/${uid()}.jpg`; const cover_url = await uploadTo(path, cover, 'image/jpeg');
-      const { error } = await sb.from('books').insert({ title: r[0], author: parent.author || '', category: $('#secCat').value.trim() || parent.category || 'General',
+      const { error } = await sb.from('books').insert({ title: r[0], author: parent.author || '', category: $('#secCat').value.trim() || parent.category || 'General', section: secKey(parent),
         file_url: parent.file_url, file_path: null, file_type: 'pdf', file_size: 0, cover_url, cover_path: path, cover_size: cover.size,
         album_id, volume: i + 1, price: +parent.price || 0, page_from: +r[1], page_to: +r[2] });
       if (error) throw error; n++;
@@ -719,7 +731,7 @@ async function adminAddBook() {
     if (custom) { say('Making the cover smaller…'); coverBlob = await shrinkImage(custom); coverType = coverBlob.type || 'image/jpeg'; }
     if (driveCover && !custom) {
       say('Saving book…');
-      const { error: e2 } = await sb.from('books').insert({ title, author, category, file_url, file_path: null, file_type: 'drive', file_size: 0, cover_url: driveCover, cover_path: null, cover_size: 0, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
+      const { error: e2 } = await sb.from('books').insert({ title, author, category, section: $('#fSec').value, file_url, file_path: null, file_type: 'drive', file_size: 0, cover_url: driveCover, cover_path: null, cover_size: 0, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
       if (e2) throw e2;
       toast('Book added ✓ — Drive books keep their files in Google Drive'); BOOKS = null; renderAdmin(); return;
     }
@@ -728,7 +740,7 @@ async function adminAddBook() {
     const cover_path = `covers/${uid()}.${coverType.includes('png') ? 'png' : coverType.includes('webp') ? 'webp' : 'jpg'}`;
     const cover_url = await uploadTo(cover_path, coverBlob, coverType); uploaded.push(cover_path);
     say('Saving book…');
-    const { error } = await sb.from('books').insert({ title, author, category, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
+    const { error } = await sb.from('books').insert({ title, author, category, section: $('#fSec').value, file_url, file_path, file_type, file_size, cover_url, cover_path, cover_size: coverBlob.size, album_id: $('#fAlbum').value || null, volume: +$('#fVol').value || null, price: +$('#fPrice').value || 0 });
     if (error) throw error;
     toast(ADMIN.note ? 'Book added ✓ — ' + ADMIN.note : 'Book added ✓', ADMIN.note ? 9000 : 2500); ADMIN.note = ''; BOOKS = null; renderAdmin();
   } catch (e) {
@@ -738,13 +750,13 @@ async function adminAddBook() {
 }
 
 function openEdit(book) {
-  const dlg = $('#editDlg'); $('#eTitle').value = book.title; $('#eAuthor').value = book.author || ''; $('#eCat').value = book.category || 'General';
+  const dlg = $('#editDlg'); $('#eTitle').value = book.title; $('#eAuthor').value = book.author || ''; $('#eCat').value = book.category || 'General'; $('#eSec').value = secKey(book);
   $('#eAlbum').value = book.album_id || ''; $('#eVol').value = book.volume || ''; $('#ePrice').value = +book.price || 0; $('#eCover').value = ''; $('#eRegen').checked = false; $('#eReset').checked = false; $('#eStatus').textContent = '';
   $('#eCancel').onclick = () => dlg.close();
   $('#editForm').onsubmit = async e => {
     e.preventDefault(); const s = $('#eStatus'), b = $('#eSave'); b.disabled = true; s.textContent = 'Saving…';
     try {
-      const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General', album_id: $('#eAlbum').value || null, volume: +$('#eVol').value || null, price: +$('#ePrice').value || 0 };
+      const patch = { title: $('#eTitle').value.trim() || book.title, author: $('#eAuthor').value.trim(), category: $('#eCat').value.trim() || 'General', section: $('#eSec').value, album_id: $('#eAlbum').value || null, volume: +$('#eVol').value || null, price: +$('#ePrice').value || 0 };
       const f = $('#eCover').files[0]; let blob = null, type = 'image/jpeg';
       if (f) { $('#eStatus').textContent = 'Making the cover smaller…'; blob = await shrinkImage(f); type = blob.type || 'image/jpeg'; } else if ($('#eRegen').checked) blob = await generateCover(patch.title, patch.author);
       if (blob) {
@@ -766,7 +778,7 @@ async function adminAutoAlbums() {
   const out = $('#aaOut'), btn = $('#aaGo'); btn.disabled = true; out.textContent = 'খোঁজা হচ্ছে…';
   try {
     const books = await loadBooks(true), albums = await loadAlbums(true);
-    const items = books.filter(b => !b.album_id).map(b => ({ b, ...NameTools.parse(b.title, store.get('nameWords') ? String(store.get('nameWords')).split(',') : []) }));
+    const items = books.filter(b => !b.album_id && secCfg(secKey(b)).albums !== false).map(b => ({ b, ...NameTools.parse(b.title, store.get('nameWords') ? String(store.get('nameWords')).split(',') : []) }));
     let groups = new Map(); items.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); });
     groups = NameTools.mergeGroups(groups);
     const sets = [...groups.values()].filter(g => g.length >= 2);
@@ -842,7 +854,7 @@ function adminAccordion() {
   const all = $$('#view > .card').filter(c => c.querySelector('.card-title'));
   all.forEach(c => { if (!allowed(c.querySelector('.card-title').textContent)) { c.hidden = true; c.dataset.locked = '1'; } });   // kept in the page (so scripts still bind) but never shown
   const cards = all.filter(c => !c.dataset.locked);
-  const ORDER = ['অ্যালবামে গোছান', 'পেজ সংখ্যা', 'অ্যাডমিন ও অনুমতি', 'এআই ব্রেন', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
+  const ORDER = ['লাইব্রেরির সেকশন', 'অ্যালবামে গোছান', 'পেজ সংখ্যা', 'অ্যাডমিন ও অনুমতি', 'এআই ব্রেন', 'এআই সহকারী', 'অর্ডার', 'পেমেন্ট মাধ্যম', 'Add a book', 'Manage books', 'Views per book', 'Albums', 'Album from a Google', 'Split one PDF', 'Fix old Google', 'Ramadan', 'Shrink covers', 'Drive check', 'Site info', 'Site texts', 'Requests', 'Recent sign-ups'];
   const rank = c => { const t = c.querySelector('.card-title').textContent; const i = ORDER.findIndex(k => t.includes(k)); return i < 0 ? 99 : i; };
   cards.sort((a, b) => rank(a) - rank(b));
   const menu = document.createElement('div'); menu.className = 'adm-menu';
@@ -939,4 +951,41 @@ async function adminShrinkCovers() {
     } catch (e) { st.textContent = 'Stopped: ' + friendlyErr(e); st.classList.add('err-text'); }
     go.disabled = false;
   };
+}
+
+
+/* ---------- Library sections: <select> helper + the developer's section editor ---------- */
+function secSelect(id, value) {
+  const S = SECTIONS || DEFAULT_SECTIONS, cur = S.some(x => x.key === value) ? value : S[0].key;
+  return `<select id="${id}">${S.map(x => `<option value="${esc(x.key)}" ${x.key === cur ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+}
+async function adminSections() {
+  const host = $('#secAdmin'); if (!host) return;
+  let list = (SECTIONS || DEFAULT_SECTIONS).map(x => ({ ...x }));
+  const books = BOOKS || [];
+  const draw = () => {
+    host.innerHTML = `<p class="muted small">লাইব্রেরির উপরের ট্যাবগুলো এখান থেকে বদলান। “অ্যালবাম থাকবে” বন্ধ থাকলে ওই সেকশনে বই সরাসরি তালিকায় দেখাবে (চাকরি, সাধারণের মতো)।</p>
+      ${list.map((x, i) => `<div class="sec-row glass" data-i="${i}">
+        <input class="sec-name" value="${esc(x.name)}" maxlength="40" aria-label="সেকশনের নাম" data-noi18n>
+        <label class="check"><input type="checkbox" class="sec-alb" ${x.albums !== false ? 'checked' : ''}> <span>অ্যালবাম থাকবে</span></label>
+        <button type="button" class="icon-btn danger sec-del" aria-label="মুছুন" ${list.length < 2 ? 'hidden' : ''}>${icon('trash', 18)}</button>
+        <small class="muted" style="grid-column:1/-1">${books.filter(b => secKey(b) === x.key).length}টি বই</small></div>`).join('')}
+      <div class="two"><button type="button" class="btn btn-sm btn-green" id="secAdd">${icon('plus', 16)} নতুন সেকশন</button><button type="button" class="btn btn-sm btn-gold" id="secSave">সেভ করুন</button></div>
+      <p class="small muted" id="secMsg"></p>`;
+    host.querySelectorAll('.sec-row').forEach(r => {
+      const i = +r.dataset.i;
+      r.querySelector('.sec-name').oninput = e => { list[i].name = e.target.value; };
+      r.querySelector('.sec-alb').onchange = e => { list[i].albums = e.target.checked; };
+      r.querySelector('.sec-del').onclick = () => { if (confirm('এই সেকশন মুছবেন? এর বইগুলো মুছবে না, প্রথম সেকশনে দেখাবে।')) { list.splice(i, 1); draw(); } };
+    });
+    $('#secAdd').onclick = () => { list.push({ key: 's' + Date.now().toString(36), name: 'নতুন সেকশন', albums: false }); draw(); };
+    $('#secSave').onclick = async () => {
+      const clean = list.map(x => ({ key: x.key, name: String(x.name || '').trim(), albums: x.albums !== false })).filter(x => x.name);
+      if (!clean.length) { $('#secMsg').textContent = 'অন্তত একটি সেকশন লাগবে।'; return; }
+      const { error } = await sb.from('site_settings').upsert({ key: 'sections', value: clean });
+      if (error) { $('#secMsg').textContent = 'হয়নি: ' + friendlyErr(error); return; }
+      SECTIONS = clean; list = clean.map(x => ({ ...x })); $('#secMsg').textContent = 'সেভ হয়েছে ✓ (অন্য ফর্মে নতুন নাম দেখতে পাতা রিফ্রেশ করুন)'; toast('সেকশন সেভ হয়েছে ✓');
+    };
+  };
+  draw();
 }

@@ -29,46 +29,80 @@ const coverHtml = b => b.cover_url
   ? `<img loading="lazy" src="${esc(b.cover_url)}" alt="Cover of ${esc(b.title)}" onerror="this.outerHTML=coverFallback({title:this.alt.replace('Cover of ','')})">`
   : coverFallback(b);
 
+/* ---------- Sections: Islamic / Job preparation / General … (names are edited in Admin → লাইব্রেরির সেকশন) ---------- */
+const DEFAULT_SECTIONS = [
+  { key: 'islamic', name: 'ইসলামিক বই', albums: true },
+  { key: 'job', name: 'চাকরির প্রস্তুতি', albums: false },
+  { key: 'general', name: 'সাধারণ বই', albums: false }
+];
+let SECTIONS = null;
+async function loadSections(force = false) {
+  if (SECTIONS && !force) return SECTIONS;
+  try {
+    const { data } = await sb.from('site_settings').select('value').eq('key', 'sections').maybeSingle();
+    const v = data && data.value;
+    SECTIONS = Array.isArray(v) && v.length && v.every(x => x && x.key && x.name) ? v : DEFAULT_SECTIONS;
+  } catch { SECTIONS = DEFAULT_SECTIONS; }
+  return SECTIONS;
+}
+// a book/album whose section no longer exists falls into the first section, so nothing disappears
+const secKey = x => { const k = (x && x.section) || 'islamic', S = SECTIONS || DEFAULT_SECTIONS; return S.some(s => s.key === k) ? k : S[0].key; };
+const secCfg = key => (SECTIONS || DEFAULT_SECTIONS).find(s => s.key === key) || (SECTIONS || DEFAULT_SECTIONS)[0];
+
 async function renderLibrary() {
   const v = $('#view');
   if (!sb) { v.innerHTML = pageHead('Library', 'Islamic books & biographies') + notConnectedBlock(); return; }
-  v.innerHTML = pageHead('Library', 'Islamic books & biographies', isAdmin() ? `<a class="btn btn-gold btn-sm" href="#/admin">${icon('plus', 16)} Add</a>` : '') +
-    `<div class="search-box">${icon('search', 18)}<input id="bq" type="search" placeholder="Search title, author or category…" autocomplete="off"></div>
-     <div class="chips" id="chips"></div><div id="bGrid">${loadingBlock('Loading books…')}</div>`;
+  v.innerHTML = pageHead('Library', 'বই ও সংকলন', isAdmin() ? `<a class="btn btn-gold btn-sm" href="#/admin">${icon('plus', 16)} Add</a>` : '') +
+    `<div class="sec-tabs" id="secTabs"></div>
+     <div class="search-box">${icon('search', 18)}<input id="bq" type="search" placeholder="বইয়ের নাম, লেখক বা বিষয় খুঁজুন…" autocomplete="off"></div>
+     <div id="bGrid">${loadingBlock('Loading books…')}</div>`;
   let books;
-  try { books = await loadBooks(true); }
+  try { books = await loadBooks(true); await loadSections(true); }
   catch (e) { $('#bGrid').innerHTML = errorBlock('Could not load the library', friendlyErr(e)); return; }
   if (!books.length) {
     $('#bGrid').innerHTML = `<div class="card notice"><h3>The library is empty</h3><p>${isAdmin() ? 'Open the admin panel to add your first book.' : 'Books will appear here soon, in shaa Allah.'}</p></div>`;
     return;
   }
-  const albums = await loadAlbums(true);
+  const albums = await loadAlbums(true), S = SECTIONS;
+  let sec = store.get('libSec'); if (!S.some(x => x.key === sec)) sec = S[0].key;
+  let q = '';
   const bookCount = id => books.filter(b => b.album_id === id).length;
-  let q = '', cat = 'All';
-  const cats = ['All', ...new Set(books.map(b => b.category || 'General'))];
-  const drawChips = () => { $('#chips').innerHTML = cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join(''); };
-  const drawGrid = () => {
-    const searching = !!q || cat !== 'All';
-    const f = books.filter(b => (cat === 'All' || (b.category || 'General') === cat) &&
-      (!q || (b.title + ' ' + (b.author || '') + ' ' + (b.category || '')).toLowerCase().includes(q)) &&
-      (searching || !b.album_id));
-    const al = !searching && albums.length ? `<h3 class="sec-h">${icon('books', 18)} Albums</h3><div class="books albums">${albums.map(a => `
-      <a class="book album" href="#/library/album/${esc(a.id)}">
-        <div class="cover stack">${a.cover_url ? `<img loading="lazy" src="${esc(a.cover_url)}" alt="">` : albumCover(a, books)}</div>
-        <div class="b-title">${esc(a.title)}</div>
-        <div class="b-meta">${bookCount(a.id)} ${bookCount(a.id) === 1 ? 'book' : 'books'}</div>
-      </a>`).join('')}</div>${f.length ? `<h3 class="sec-h">${icon('book', 18)} Other books</h3>` : ''}` : '';
-    $('#bGrid').innerHTML = al + (f.length ? `<div class="books">${f.map(b => `
-      <a class="book" href="#/read/${esc(b.id)}">
+  const drawTabs = () => {
+    $('#secTabs').innerHTML = S.map(x => `<button type="button" class="sec-tab ${x.key === sec ? 'on' : ''}" data-s="${esc(x.key)}"><span>${esc(x.name)}</span><small>${books.filter(b => secKey(b) === x.key).length}</small></button>`).join('');
+  };
+  const card = b => `<a class="book" href="#/read/${esc(b.id)}">
         <div class="cover">${coverHtml(b)}</div>
         <div class="b-title">${esc(b.title)}</div>
         <div class="b-author">${esc(b.author || '')}</div>
         <div class="b-meta">${icon('eye', 14)} ${fmtNum(b.views)}</div>
-      </a>`).join('')}</div>` : (al ? '' : '<p class="muted center pad">No books match your search.</p>'));
+      </a>`;
+  const drawGrid = () => {
+    const cfg = secCfg(sec), mine = books.filter(b => secKey(b) === sec);
+    const match = b => !q || (b.title + ' ' + (b.author || '') + ' ' + (b.category || '')).toLowerCase().includes(q);
+    const f = mine.filter(match);
+    let html = '';
+    if (cfg.albums !== false) {
+      const searching = !!q, myAlbums = albums.filter(a => secKey(a) === sec), rest = f.filter(b => searching || !b.album_id);
+      const al = !searching && myAlbums.length ? `<h3 class="sec-h">${icon('books', 18)} অ্যালবাম</h3><div class="books albums">${myAlbums.map(a => `
+        <a class="book album" href="#/library/album/${esc(a.id)}">
+          <div class="cover stack">${a.cover_url ? `<img loading="lazy" src="${esc(a.cover_url)}" alt="">` : albumCover(a, books)}</div>
+          <div class="b-title">${esc(a.title)}</div>
+          <div class="b-meta">${bookCount(a.id)} ${bookCount(a.id) === 1 ? 'book' : 'books'}</div>
+        </a>`).join('')}</div>${rest.length ? `<h3 class="sec-h">${icon('book', 18)} অন্যান্য বই</h3>` : ''}` : '';
+      html = al + (rest.length ? `<div class="books">${rest.map(card).join('')}</div>` : '');
+    } else html = f.length ? `<div class="books">${f.map(card).join('')}</div>` : '';      // job / general: a plain list, no albums
+    if (!html) {
+      const other = q ? S.map(x => ({ x, n: books.filter(b => secKey(b) === x.key && x.key !== sec && match(b)).length })).filter(o => o.n) : [];
+      html = `<p class="muted center pad">${mine.length ? 'এই সেকশনে কোনো বই মেলেনি।' : 'এই সেকশনে এখনো কোনো বই নেই।'}</p>` +
+        (other.length ? `<p class="center small">অন্য সেকশনে আছে: ${other.map(o => `<a href="#" class="sec-jump" data-s="${esc(o.x.key)}">${esc(o.x.name)} (${o.n})</a>`).join(' · ')}</p>` : '');
+    }
+    $('#bGrid').innerHTML = html;
   };
-  drawChips(); drawGrid();
+  drawTabs(); drawGrid();
   $('#bq').oninput = e => { q = e.target.value.trim().toLowerCase(); drawGrid(); };
-  $('#chips').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; cat = b.dataset.c; drawChips(); drawGrid(); };
+  const pick = k => { sec = k; store.set('libSec', k); drawTabs(); drawGrid(); };
+  $('#secTabs').onclick = e => { const b = e.target.closest('.sec-tab'); if (b) pick(b.dataset.s); };
+  $('#bGrid').onclick = e => { const a = e.target.closest('.sec-jump'); if (a) { e.preventDefault(); pick(a.dataset.s); } };
 }
 
 function albumCover(a, books) {
