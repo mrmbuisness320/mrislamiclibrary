@@ -155,8 +155,13 @@ function friendlyErr(e) {
 
 /* ---------- Reader ---------- */
 /* Share a book or album: the link opens the very same one on this website. */
+/* Paste your Cloudflare Worker address here (e.g. 'https://mrm-share.YOURNAME.workers.dev') so shared links show the cover photo. Empty = plain site links. */
+const SHARE_BASE = '';
 async function shareItem(title, hash) {
-  const url = location.origin + location.pathname + hash, text = title + ' — MRM Islamic Library';
+  let url = location.origin + location.pathname + hash;
+  const mm = SHARE_BASE && hash.match(/^#\/(read|library\/album)\/(.+)$/);
+  if (mm) url = SHARE_BASE.replace(/\/$/, '') + (mm[1] === 'read' ? '/b/' : '/a/') + mm[2];
+  const text = title + ' — MRM Islamic Library';
   if (navigator.share) { try { await navigator.share({ title, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('লিংক কপি হয়েছে ✓ — যাকে খুশি পাঠান'); }
   catch { prompt('এই লিংকটি কপি করুন:', url); }

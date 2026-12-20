@@ -345,7 +345,7 @@ async function renderAdmin() {
   $$('[data-al]').forEach(b => b.onclick = async () => {
     const a = albums.find(x => String(x.id) === b.dataset.id); if (!a) return;
     if (b.dataset.al === 'price') { const v = prompt('“' + a.title + '” — পুরো অ্যালবাম ডাউনলোডের মূল্য (৳), ০ = বন্ধ:', a.price || '0'); if (v === null) return; const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; } const { error } = await sb.from('albums').update({ price: p }).eq('id', a.id); if (error) toast(friendlyErr(error) + ' — supabase_update_v9.sql চালিয়েছেন?', 5000); else { toast('দাম সেট হয়েছে ✓'); ALBUMS = null; renderAdmin(); } }
-    else if (b.dataset.al === 'ren') { const t = prompt('Album name', a.title); if (!t || !t.trim()) return; const { error } = await sb.from('albums').update({ title: t.trim() }).eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else renderAdmin(); }
+    else if (b.dataset.al === 'ren') adminAlbumEdit(a.id);
     else if (confirm(`Delete the album “${a.title}”?\n\nThe books inside are kept — they just leave the album.`)) { const { error } = await sb.from('albums').delete().eq('id', a.id); if (error) toast(friendlyErr(error), 4000); else { toast('Album deleted'); renderAdmin(); } }
   });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
@@ -356,11 +356,11 @@ async function renderAdmin() {
     $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
     $('#bkDel').onclick = () => adminDeleteMany(chosen().map(c => c.value));
     const moveBooks = async (albumId) => {
-      const ids = chosen().map(c => c.value); const patch = { album_id: albumId };
+      const ids = chosen().map(c => c.value); const patch = { album_id: albumId, album_locked: true };
       if (albumId) { const mx = Math.max(0, ...books.filter(b => String(b.album_id) === String(albumId)).map(b => +b.volume || 0)); const noVol = ids.filter(i => !(books.find(b => String(b.id) === i) || {}).volume);
-        if (noVol.length) { /* give volume numbers in the order the books were picked, only to books that have none */ let n = mx; for (const i of noVol) { n++; await sb.from('books').update({ album_id: albumId, volume: n }).eq('id', i); } }
+        if (noVol.length) { /* give volume numbers in the order the books were picked, only to books that have none */ let n = mx; for (const i of noVol) { n++; await sb.from('books').update({ album_id: albumId, volume: n, album_locked: true }).eq('id', i); } }
         const withVol = ids.filter(i => !noVol.includes(i)); if (withVol.length) { const { error } = await sb.from('books').update(patch).in('id', withVol); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
-      } else { const { error } = await sb.from('books').update({ album_id: null }).in('id', ids); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
+      } else { const { error } = await sb.from('books').update({ album_id: null, album_locked: true }).in('id', ids); if (error) { toast('হয়নি: ' + friendlyErr(error)); return; } }
       toast(albumId ? 'অ্যালবামে ঢুকেছে ✓' : 'অ্যালবাম থেকে বেরিয়েছে ✓'); BOOKS = null; renderAdmin();
     };
     $('#bkMove').onclick = () => { const a = $('#bkMoveTo').value; if (!a) { toast('আগে অ্যালবাম বেছে নিন'); return; } moveBooks(a); };
@@ -415,9 +415,10 @@ const PROPHET_PRESETS = {
 
 async function adminCreateAlbum() {
   const t = $('#alTitle').value.trim(); if (!t) { toast('Type an album name first'); return; }
-  const { error } = await sb.from('albums').insert({ title: t, description: $('#alDesc').value.trim(), sort: albums.length });
+  const { data, error } = await sb.from('albums').insert({ title: t, description: $('#alDesc').value.trim(), sort: albums.length, section: store.get('libSec') || 'islamic' }).select().single();
   if (error) { toast('Could not create: ' + friendlyErr(error), 5000); return; }
-  toast('Album created ✓'); renderAdmin();
+  toast('অ্যালবাম তৈরি হয়েছে ✓ — এবার বই বেছে ঢোকান'); const row = Array.isArray(data) ? data[0] : data; ALBUMS = null;
+  if (row && row.id) { await renderAdmin(); adminAlbumEdit(row.id); } else renderAdmin();
 }
 
 const driveKey = () => (typeof DRIVE_API_KEY !== 'undefined' && DRIVE_API_KEY) || CONFIG.DRIVE_API_KEY || '';
@@ -467,6 +468,8 @@ async function importFolderSmart(fid, opt, say) {
       if (b.cover_path) { try { await bucket().remove([b.cover_path]); } catch { /* ignore */ } }
     } else byFile.set(id, b);
   }
+  const lockedFiles = new Set(); for (const [fid2, bb] of byFile) if (bb.album_locked) lockedFiles.add(fid2);   // books placed by hand: leave their album/volume alone
+  if (lockedFiles.size) { const keep = items.filter(i => !lockedFiles.has(i.f.id)); groups = new Map(); keep.forEach(it => { if (!groups.has(it.key)) groups.set(it.key, []); groups.get(it.key).push(it); }); groups = noAlb ? new Map(keep.map((it, i) => ['f' + i, [it]])) : NameTools.mergeGroups(groups); }
   let n = 0, total = items.length, albumCount = 0, singles = 0;
   for (const [, g] of groups) {
     g.sort((x, y) => (x.vol ?? 1e9) - (y.vol ?? 1e9) || x.title.localeCompare(y.title, undefined, { numeric: true }));
@@ -988,4 +991,75 @@ async function adminSections() {
     };
   };
   draw();
+}
+
+/* ---------- Album editor (pencil icon): rename, move every book to another album, take books out, bring books in, fix volume numbers ---------- */
+async function adminAlbumEdit(albumId) {
+  let books = await loadBooks(true), albums = await loadAlbums(true);
+  let a = albums.find(x => String(x.id) === String(albumId)); if (!a) return;
+  let dlg = $('#albDlg'); if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'albDlg'; document.body.appendChild(dlg); }
+  let q = '', changed = false;
+  const inside = () => books.filter(b => String(b.album_id) === String(a.id)).sort(sortInAlbum);
+  const reload = async () => { BOOKS = null; ALBUMS = null; books = await loadBooks(true); albums = await loadAlbums(true); a = albums.find(x => String(x.id) === String(albumId)) || a; changed = true; };
+  const ticked = sel => [...dlg.querySelectorAll(sel + ':checked')].map(c => c.value);
+  const upd = async (ids, patch) => { for (const id of ids) { const { error } = await sb.from('books').update(patch(id)).eq('id', id); if (error) throw error; } };
+  // keep each book's volume number if it is free in the destination, otherwise give the next free one
+  const place = async (ids, destId) => {
+    const used = new Set(books.filter(b => String(b.album_id) === String(destId) && !ids.includes(String(b.id))).map(b => +b.volume).filter(Boolean));
+    const mv = ids.map(i => books.find(b => String(b.id) === String(i))).filter(Boolean).sort((x, y) => (x.volume ?? 1e9) - (y.volume ?? 1e9) || String(x.title).localeCompare(String(y.title), undefined, { numeric: true }));
+    let nx = Math.max(0, ...used) + 1;
+    for (const b of mv) { let v = +b.volume; if (!v || used.has(v)) { while (used.has(nx)) nx++; v = nx; } used.add(v); const { error } = await sb.from('books').update({ album_id: destId, volume: v, album_locked: true }).eq('id', b.id); if (error) throw error; }
+  };
+  const afterEmpty = async () => {
+    if (!inside().length && confirm('এই অ্যালবাম এখন খালি। অ্যালবামটা মুছে ফেলবেন?')) { await sb.from('albums').delete().eq('id', a.id); changed = true; dlg.close(); }
+  };
+  const run = async fn => { try { await fn(); await reload(); draw(); await afterEmpty(); } catch (e) { toast('হয়নি: ' + friendlyErr(e), 5000); } };
+
+  const draw = () => {
+    if (!dlg.open) return;
+    const ins = inside(), others = albums.filter(x => String(x.id) !== String(a.id));
+    const out = books.filter(b => String(b.album_id) !== String(a.id) && (!q || (b.title + ' ' + (b.author || '')).toLowerCase().includes(q))).slice(0, 60);
+    dlg.innerHTML = `<div class="dlg alb-dlg">
+      <h3>অ্যালবাম সম্পাদনা</h3>
+      <div class="two"><label class="field"><span>অ্যালবামের নাম</span><input id="aeName" value="${esc(a.title)}" data-noi18n></label><button class="btn btn-sm btn-gold" id="aeRen" type="button">নাম সেভ</button></div>
+
+      <h4 class="pf-h">ভেতরের বই <small class="muted">(${ins.length}টি)</small></h4>
+      ${ins.length ? `<div class="ae-bar"><label class="check"><input type="checkbox" id="aeAll"> <span>সব বেছে নিন</span></label>
+        <select id="aeDest"><option value="">কোন অ্যালবামে সরাবেন…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')}<option value="__new">＋ নতুন অ্যালবাম বানিয়ে সরান</option></select>
+        <button class="btn btn-sm btn-green" id="aeMove" type="button">সরান</button>
+        <button class="btn btn-sm" id="aeOut" type="button">বের করুন (বাইরে থাকবে)</button>
+        <button class="btn btn-sm" id="aeNum" type="button">খণ্ড ১, ২, ৩… করে সাজান</button></div>
+      <div class="ae-list">${ins.map(b => `<div class="ae-row"><label class="check"><input type="checkbox" class="ae-in" value="${esc(b.id)}"> <span data-noi18n>${esc(b.title)}</span></label><input class="ae-vol" type="number" min="1" data-id="${esc(b.id)}" value="${b.volume || ''}" placeholder="খণ্ড" aria-label="খণ্ড নম্বর"></div>`).join('')}</div>` : '<p class="muted small">এই অ্যালবামে এখন কোনো বই নেই। নিচ থেকে বই ঢোকান।</p>'}
+
+      <h4 class="pf-h">বাইরের বই ঢোকান</h4>
+      <input id="aeQ" type="search" placeholder="বইয়ের নাম খুঁজুন…" value="${esc(q)}" data-noi18n>
+      <div class="ae-list">${out.length ? out.map(b => { const al = b.album_id ? albums.find(x => String(x.id) === String(b.album_id)) : null; return `<div class="ae-row"><label class="check"><input type="checkbox" class="ae-out" value="${esc(b.id)}"> <span data-noi18n>${esc(b.title)}</span></label>${al ? `<small class="muted" data-noi18n>${esc(al.title)}</small>` : ''}</div>`; }).join('') : '<p class="muted small">কোনো বই পাওয়া যায়নি।</p>'}</div>
+      <button class="btn btn-sm btn-gold" id="aeAdd" type="button">বেছে নেওয়া বইগুলো এই অ্যালবামে ঢোকান</button>
+      <div class="dlg-actions"><button class="btn btn-green" id="aeClose" type="button">হয়েছে</button></div></div>`;
+
+    $('#aeClose').onclick = () => dlg.close();
+    $('#aeRen').onclick = async () => { const t = $('#aeName').value.trim(); if (!t) return; const { error } = await sb.from('albums').update({ title: t }).eq('id', a.id); if (error) { toast(friendlyErr(error), 4000); return; } await reload(); toast('নাম সেভ হয়েছে ✓'); };
+    $('#aeQ').oninput = e => { q = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; draw(); const n = $('#aeQ'); n.focus(); n.setSelectionRange(pos, pos); };
+    $('#aeAdd').onclick = () => { const ids = ticked('.ae-out'); if (!ids.length) { toast('আগে বই বেছে নিন'); return; } run(() => place(ids, a.id)); };
+    if (ins.length) {
+      $('#aeAll').onchange = e => dlg.querySelectorAll('.ae-in').forEach(c => { c.checked = e.target.checked; });
+      $('#aeMove').onclick = async () => {
+        const ids = ticked('.ae-in'); if (!ids.length) { toast('আগে বই বেছে নিন'); return; }
+        let dest = $('#aeDest').value; if (!dest) { toast('কোন অ্যালবামে সরাবেন বেছে নিন'); return; }
+        run(async () => {
+          if (dest === '__new') {
+            const t = prompt('নতুন অ্যালবামের নাম:'); if (!t || !t.trim()) throw new Error('নাম দেওয়া হয়নি');
+            const { data, error } = await sb.from('albums').insert({ title: t.trim(), description: '', sort: albums.length, section: a.section || 'islamic' }).select().single(); if (error) throw error;
+            dest = (Array.isArray(data) ? data[0] : data).id;
+          }
+          await place(ids, dest);
+        });
+      };
+      $('#aeOut').onclick = () => { const ids = ticked('.ae-in'); if (!ids.length) { toast('আগে বই বেছে নিন'); return; } if (confirm(ids.length + 'টি বই অ্যালবাম থেকে বের করবেন? (বই মুছবে না, বাইরে থাকবে)')) run(() => upd(ids, () => ({ album_id: null, volume: null, album_locked: true }))); };
+      $('#aeNum').onclick = () => { if (confirm('ভেতরের বইগুলোর খণ্ড নম্বর বর্তমান ক্রম অনুযায়ী ১, ২, ৩… করে দেবেন?')) run(async () => { let n = 0; for (const b of ins) { n++; if (+b.volume !== n) { const { error } = await sb.from('books').update({ volume: n, album_locked: true }).eq('id', b.id); if (error) throw error; } } }); };
+      dlg.querySelectorAll('.ae-vol').forEach(inp => { inp.onchange = async () => { const v = +inp.value || null; const { error } = await sb.from('books').update({ volume: v, album_locked: true }).eq('id', inp.dataset.id); if (error) { toast(friendlyErr(error), 4000); return; } const bk = books.find(b => String(b.id) === inp.dataset.id); if (bk) bk.volume = v; changed = true; toast('খণ্ড নম্বর সেভ ✓', 1500); }; });
+    }
+  };
+  dlg.onclose = () => { if (changed) { BOOKS = null; ALBUMS = null; renderAdmin(); } };
+  dlg.showModal(); draw();
 }

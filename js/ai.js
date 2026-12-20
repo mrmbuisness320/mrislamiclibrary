@@ -160,12 +160,12 @@ teach: অ্যাডমিন "এটা শিখে নাও / মনে �
       case 'rename': { const t = String(a.title || '').trim(); if (!t) throw new Error('নাম খালি'); const { error } = await sb.from('books').update({ title: t }).eq('id', a.book_id); if (error) throw error; return; }
       case 'set_author': return upd({ author: String(a.author || '').trim() });
       case 'set_category': return upd({ category: String(a.category || '').trim() || 'General' });
-      case 'remove_from_album': return upd({ album_id: null });
+      case 'remove_from_album': return upd({ album_id: null, album_locked: true });
       case 'move_to_album': {
         const { data: als } = await sb.from('albums').select('*'); let al = (als || []).find(x => x.title.trim() === String(a.album_title).trim());
         if (!al) { const { data, error } = await sb.from('albums').insert({ title: String(a.album_title).trim(), description: '', sort: (als || []).length }).select().single(); if (error) throw error; al = data; }
         let mx = Math.max(0, ...(BOOKS || []).filter(b => b.album_id === al.id).map(b => +b.volume || 0));
-        for (const id of ids) { const b = (BOOKS || []).find(x => String(x.id) === id); const patch = { album_id: al.id }; if (b && !b.volume) patch.volume = ++mx; const { error } = await sb.from('books').update(patch).eq('id', id); if (error) throw error; }
+        for (const id of ids) { const b = (BOOKS || []).find(x => String(x.id) === id); const patch = { album_id: al.id, album_locked: true }; if (b && !b.volume) patch.volume = ++mx; const { error } = await sb.from('books').update(patch).eq('id', id); if (error) throw error; }
         return;
       }
       case 'set_album_price': { if (!(+a.price >= 0)) throw new Error('দাম ঠিক নয়'); const { data: als } = await sb.from('albums').select('id,title'); const al = (als || []).find(x => x.title.trim() === String(a.album_title).trim()); if (!al) throw new Error('অ্যালবাম পাওয়া যায়নি'); const { error } = await sb.from('albums').update({ price: +a.price }).eq('id', al.id); if (error) throw error; return; }
