@@ -156,7 +156,7 @@ teach: অ্যাডমিন "এটা শিখে নাও / মনে �
     const upd = async patch => { const { error } = await sb.from('books').update(patch).in('id', ids); if (error) throw error; };
     switch (a.type) {
       case 'teach': { if (typeof Brain === 'undefined') throw new Error('ব্রেন মডিউল নেই'); await Brain.save({ kind: a.kind, question: a.question, answer: a.answer }); return; }
-      case 'set_price': if (!(+a.price >= 0)) throw new Error('দাম ঠিক নয়'); return upd({ price: +a.price });
+      case 'set_price': if (!(+a.price >= 0)) throw new Error('দাম ঠিক নয়'); return upd({ price: +a.price, price_manual: true });
       case 'rename': { const t = String(a.title || '').trim(); if (!t) throw new Error('নাম খালি'); const { error } = await sb.from('books').update({ title: t }).eq('id', a.book_id); if (error) throw error; return; }
       case 'set_author': return upd({ author: String(a.author || '').trim() });
       case 'set_category': return upd({ category: String(a.category || '').trim() || 'General' });

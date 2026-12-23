@@ -167,6 +167,15 @@ async function shareItem(title, hash) {
   catch { prompt('এই লিংকটি কপি করুন:', url); }
 }
 
+/* "বই সম্পর্কে" — the description (AI-written from Google, or the developer's own) shown above the reader */
+function aboutCard(book) {
+  let t = book.about, ai = book.about_ai;
+  if (!t && book.album_id && Array.isArray(BOOKS)) { const sib = BOOKS.find(x => x.album_id === book.album_id && x.about); if (sib) { t = sib.about; ai = sib.about_ai; } }
+  if (!t) return '';
+  const rows = String(t).split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(লেখক|বিবরণ|মূল বিষয়)\s*:\s*(.+)$/); return m ? `<p><b>${esc(m[1])}:</b> ${esc(m[2])}</p>` : `<p>${esc(l)}</p>`; }).join('');
+  return `<details class="about-card card" open><summary>বই সম্পর্কে${ai ? ' <small class="muted">(এআই-এর লেখা, গুগল থেকে)</small>' : ''}</summary>${rows}</details>`;
+}
+
 async function renderReader(id) {
   const v = $('#view');
   if (!sb) { v.innerHTML = notConnectedBlock(); return; }
@@ -193,6 +202,7 @@ async function renderReader(id) {
       ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
     ${typeof Pay !== 'undefined' && (Pay.buttonHtml(book) || alb) ? `<div class="dl-row">${Pay.buttonHtml(book)}${alb ? Pay.albumButtonHtml(alb, albBooks.length) : ''}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
+    ${aboutCard(book)}
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');
   bindOffline(book);
