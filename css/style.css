@@ -662,3 +662,9 @@ body.modal-open { overflow: hidden; }
 .ae-row .check { flex: 1; min-width: 0; }
 .ae-row .check span { overflow: hidden; text-overflow: ellipsis; }
 .ae-vol { width: 70px; flex: 0 0 auto; text-align: center; }
+
+/* book about card */
+.about-card{margin:10px 12px;padding:12px 14px}
+.about-card summary{cursor:pointer;font-weight:700;color:var(--gold,#e6c65a)}
+.about-card p{margin:8px 0 0;line-height:1.75;font-size:.95rem}
+.about-card small{font-weight:400}
