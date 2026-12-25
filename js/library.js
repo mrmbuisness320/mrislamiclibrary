@@ -133,6 +133,7 @@ async function renderAlbum(id) {
   v.innerHTML = `<div class="reader-head"><a class="icon-btn" href="#/library" aria-label="Back">${icon('left')}</a>
       <div class="rh-mid"><strong>${esc(a.title)}</strong><small>${list.length} ${list.length === 1 ? 'book' : 'books'}</small></div><button class="icon-btn" id="shBtn" type="button" aria-label="শেয়ার করুন"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button></div>
     ${typeof Pay !== 'undefined' && list.length && Pay.albumButtonHtml(a, list.length) ? `<div class="dl-row">${Pay.albumButtonHtml(a, list.length)}</div>` : ''}
+    ${(() => { const w = list.find(b => b.about); return w ? aboutCard(w) : ''; })()}
     ${a.description ? `<p class="muted center pad">${esc(a.description)}</p>` : ''}
     ${list.length ? `<div class="alist">${list.map(b => `
       <a class="arow" href="#/read/${esc(b.id)}">
@@ -173,7 +174,7 @@ function aboutCard(book) {
   if (!t && book.album_id && Array.isArray(BOOKS)) { const sib = BOOKS.find(x => x.album_id === book.album_id && x.about); if (sib) { t = sib.about; ai = sib.about_ai; } }
   if (!t) return '';
   const rows = String(t).split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^(লেখক|বিবরণ|মূল বিষয়)\s*:\s*(.+)$/); return m ? `<p><b>${esc(m[1])}:</b> ${esc(m[2])}</p>` : `<p>${esc(l)}</p>`; }).join('');
-  return `<details class="about-card card" open><summary>বই সম্পর্কে${ai ? ' <small class="muted">(এআই-এর লেখা, গুগল থেকে)</small>' : ''}</summary>${rows}</details>`;
+  return `<details class="about-card card" open><summary>বই সম্পর্কে</summary>${rows}</details>`;
 }
 
 async function renderReader(id) {
@@ -201,7 +202,7 @@ async function renderReader(id) {
 <button class="icon-btn" id="shBtn" type="button" aria-label="শেয়ার করুন"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
       ${offlineOk(book) ? `<button class="icon-btn off-btn" id="offBtn" type="button">${icon('download', 18)}<span>Read offline</span></button>` : ''}
     </div>
-    ${typeof Pay !== 'undefined' && (Pay.buttonHtml(book) || alb) ? `<div class="dl-row">${Pay.buttonHtml(book)}${alb ? Pay.albumButtonHtml(alb, albBooks.length) : ''}<small>পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে</small></div>` : ''}
+    ${typeof Pay !== 'undefined' && (Pay.buttonHtml(book) || alb) ? `<div class="dl-row">${Pay.buttonHtml(book)}${alb ? Pay.albumButtonHtml(alb, albBooks.length) : ''}<small>${book.free_download ? 'এই বইটি ফ্রিতে ডাউনলোড করা যায়' : 'পড়া সম্পূর্ণ বিনামূল্যে — ডাউনলোডের জন্য পেমেন্ট লাগে'}</small></div>` : ''}
     ${aboutCard(book)}
     <div id="rBody">${loadingBlock('Loading…')}</div>`;
   const host = $('#rBody');

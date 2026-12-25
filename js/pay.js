@@ -38,11 +38,12 @@ const Pay = (() => {
 
   /* ---------- the download button on a book ---------- */
   function buttonHtml(book) {
+    if (book.free_download) return `<button class="cyber-btn" id="dlBtn" type="button">${BOLT}<span class="cb-t">ফ্রি ডাউনলোড</span><span class="cb-p">৳০</span><i class="cb-spark"></i></button>`;
     if (!(+book.price > 0)) return '';
     return `<button class="cyber-btn" id="dlBtn" type="button">${BOLT}<span class="cb-t">ডাউনলোড</span><span class="cb-p">${money(book.price)}</span><i class="cb-spark"></i></button>`;
   }
   function bindButton(book) {
-    const b = $('#dlBtn'); if (b) b.onclick = () => start(book);
+    const b = $('#dlBtn'); if (b) b.onclick = () => { if (book.free_download) { saveFile(book); toast('ডাউনলোড শুরু হচ্ছে ✓'); } else start(book); };
   }
   function albumButtonHtml(al, n) {
     if (!(+al.price > 0)) return '';
@@ -67,6 +68,7 @@ const Pay = (() => {
       if (ord) { toast('আপনার অর্ডারটি প্রক্রিয়াধীন আছে'); location.hash = '#/orders'; return; }
       return openSheet(book);
     }
+    if (book.free_download) { saveFile(book); toast('ডাউনলোড শুরু হচ্ছে ✓'); return; }
     if (SESSION && SESSION.user && book.album_id && await isUnlocked('album_id', book.album_id)) { saveFile(book); toast('ডাউনলোড শুরু হচ্ছে ✓'); return; }
     return startBook(book);
   }
@@ -110,7 +112,7 @@ const Pay = (() => {
 
   /* ---------- payment sheet ---------- */
   async function openSheet(book) {
-    if (!(await disclaimer())) return;
+    if (!book.test && !(await disclaimer())) return;
     let methods = [];
     try { methods = await loadMethods(); } catch { /* ignore */ }
     if (!methods.length) { toast('পেমেন্ট মাধ্যম এখনো সেট করা হয়নি'); return; }
@@ -148,6 +150,7 @@ const Pay = (() => {
         if (isB) fields['ডলার'] = '$' + dollars.toFixed(2);
         btn.disabled = true; err.textContent = '';
         try {
+          if (book.test) { close(); testResult({ id: 'test', order_no: ono, book_title: book.title, amount: +book.price, method_name: cur.name, method_id: cur.id, fields }); return; }
           const { error } = await sb.from('orders').insert({ order_no: ono, user_email: SESSION.user.email, book_id: book.isAlbum ? null : book.id, album_id: book.isAlbum ? book.id : null, book_title: (book.isAlbum ? 'অ্যালবাম: ' : '') + book.title, amount: +book.price, method_id: cur.id, method_name: cur.name, fields, status: 'pending' });
           if (error) throw error;
           close(); toast('অর্ডার জমা হয়েছে ✓', 3000); location.hash = '#/orders';
@@ -205,6 +208,25 @@ const Pay = (() => {
     clearInterval(timer); timer = setInterval(() => { if (!$('#ordList')) { clearInterval(timer); return; } load(); }, 7000);
     if (typeof onCleanup === 'function') onCleanup(() => clearInterval(timer));
   }
+
+  /* ---------- developer's payment test: nothing is saved, nobody is charged ---------- */
+  function testResult(o) {
+    const m = document.createElement('div'); m.className = 'pay-modal'; document.body.appendChild(m); document.body.classList.add('modal-open');
+    const close = () => { m.remove(); document.body.classList.remove('modal-open'); };
+    const draw = st => {
+      m.innerHTML = `<div class="pay-card glass-pop" role="dialog"><button class="pay-x" type="button" aria-label="বন্ধ">✕</button>
+        <h3>${BOLT} টেস্ট — ক্রেতা যা দেখবে</h3>
+        <p class="muted small">এটা শুধু পরীক্ষা: কোনো অর্ডার সেভ হয়নি। ক্রেতা সাবমিট করলে “আমার অর্ডার” পাতায় নিচের মতো দেখবে; আপনি অর্ডার ভেরিফাই/আনলক করলে ধাপ এগোবে। ধাপ বেছে দেখুন:</p>
+        <div class="pay-tabs">${['pending', 'verified', 'unlocking', 'unlocked', 'rejected'].map(k => `<button type="button" class="pay-tab ${k === st ? 'on' : ''}" data-s="${k}">${STATUS_BN[k]}</button>`).join('')}</div>
+        ${orderCard(o, st)}
+        <details class="small"><summary>ক্রেতার দেওয়া তথ্য (আপনি অ্যাডমিন অর্ডারে এটাই দেখবেন)</summary><pre class="small" data-noi18n>${esc(JSON.stringify(o.fields, null, 2))}</pre></details></div>`;
+      m.querySelector('.pay-x').onclick = close; m.onclick = e => { if (e.target === m) close(); };
+      m.querySelectorAll('.pay-tab').forEach(t => t.onclick = () => draw(t.dataset.s));
+      m.querySelectorAll('[data-dl],[data-al]').forEach(b => b.onclick = () => toast('টেস্ট: আসল অর্ডারে এখানে ফাইল ডাউনলোড শুরু হবে'));
+    };
+    draw('pending');
+  }
+  function test() { return openSheet({ id: 'test', title: 'টেস্ট বই (নমুনা)', price: 149, test: true }); }
 
   /* ---------- admin: orders ---------- */
   const NEXT = { pending: [['verified', 'ভেরিফাই করুন', 'btn-green'], ['rejected', 'বাতিল', 'danger-btn']], verified: [['unlocked', 'আনলক করুন', 'btn-gold'], ['rejected', 'বাতিল', 'danger-btn']], unlocked: [['verified', 'আবার লক করুন', '']], rejected: [['pending', 'পেন্ডিংয়ে ফেরান', '']], unlocking: [['unlocked', 'আনলক করুন', 'btn-gold']] };
@@ -273,6 +295,6 @@ const Pay = (() => {
     $('#pmAdd').onclick = () => { const t = document.createElement('div'); t.innerHTML = row({ kind: 'mobile', fields: [{ label: 'যে নম্বর থেকে টাকা পাঠিয়েছেন' }, { label: 'ট্রানজেকশন আইডি' }], sort: list.length + 1 }); const r = t.firstElementChild; $('#pmList').appendChild(r); bind(r); r.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
   }
 
-  return { albumButtonHtml, bindAlbum, buttonHtml, bindButton, renderOrders, adminOrders, adminMethods, money, bn };
+  return { test, albumButtonHtml, bindAlbum, buttonHtml, bindButton, renderOrders, adminOrders, adminMethods, money, bn };
 })();
 function renderOrders() { return Pay.renderOrders(); }

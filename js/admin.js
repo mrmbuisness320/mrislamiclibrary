@@ -182,7 +182,7 @@ async function renderAdmin() {
     <div class="card"><h3 class="card-title">${icon('database', 18)} পেমেন্ট মাধ্যম</h3><div id="pmAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>
 
     <div class="card"><h3 class="card-title">${icon('book', 18)} বইগুলো অ্যালবামে গোছান</h3><p class="muted small">অ্যালবামের বাইরে থাকা বইগুলোর নাম দেখে একই বইয়ের খণ্ডগুলো খুঁজে বের করবে, তারপর আপনি অনুমতি দিলে অ্যালবাম বানিয়ে খণ্ড নম্বরসহ সাজিয়ে দেবে।</p><p id="aaOut" class="small"></p><button class="btn btn-green btn-block" id="aaGo" type="button">খুঁজে দেখুন</button></div>
-    <div class="card"><h3 class="card-title">${icon('book', 18)} বইয়ের বিবরণ ও অটো-দাম</h3><p class="muted small">নতুন বইয়ের বিবরণ সার্ভার নিজেই (প্রতি মিনিটে কয়েকটি করে) গুগলে খুঁজে বাংলায় লিখে দেয়। পুরোনো বইগুলো এখনই ভরতে নিচের বাটন চাপুন। দাম বসে পৃষ্ঠা সংখ্যা দেখে — ১০০-র নিচে ৳৯৯, ১০০–১৯৯ ৳১৪৯, ২০০–২৯৯ ৳১৯৯, ৩০০–৩৯৯ ৳২৯৯, ৪০০–৪৯৯ ৳৩৯৯, ৫০০–৫৯৯ ৳৪৯৯ — এভাবে প্রতি ১০০ পৃষ্ঠায় ১০০ বাড়ে। আপনার হাতে বসানো দাম কখনো বদলায় না।</p><p id="abOut" class="small"></p><button class="btn btn-green btn-block" id="abGo" type="button">বিবরণ ছাড়া বইগুলোর বিবরণ লিখুন</button><button class="btn btn-gold btn-block" id="apGo" type="button" style="margin-top:8px">পৃষ্ঠা অনুযায়ী অটো-দাম বসান (দাম ০ বইগুলোয়)</button></div>
+    <div class="card"><h3 class="card-title">${icon('book', 18)} বইয়ের বিবরণ ও অটো-দাম</h3><p class="muted small">নতুন বইয়ের বিবরণ সার্ভার নিজেই (প্রতি মিনিটে কয়েকটি করে) গুগলে খুঁজে বাংলায় লিখে দেয়। পুরোনো বইগুলো এখনই ভরতে নিচের বাটন চাপুন। দাম বসে পৃষ্ঠা সংখ্যা দেখে — ১০০-র নিচে ৳৯৯, ১০০–১৯৯ ৳১৪৯, ২০০–২৯৯ ৳১৯৯, ৩০০–৩৯৯ ৳২৯৯, ৪০০–৪৯৯ ৳৩৯৯, ৫০০–৫৯৯ ৳৪৯৯ — এভাবে প্রতি ১০০ পৃষ্ঠায় ১০০ বাড়ে। আপনার হাতে বসানো দাম কখনো বদলায় না।</p><p id="abOut" class="small"></p><button class="btn btn-green btn-block" id="abGo" type="button">বিবরণ ছাড়া বইগুলোর বিবরণ লিখুন</button><button class="btn btn-ghost btn-block" id="ptGo" type="button" style="margin-top:8px">পেমেন্ট টেস্ট করুন (কিছু সেভ হবে না)</button><button class="btn btn-gold btn-block" id="apGo" type="button" style="margin-top:8px">পৃষ্ঠা অনুযায়ী অটো-দাম বসান (দাম ০ বইগুলোয়)</button></div>
     <div class="card"><h3 class="card-title">${icon('book', 18)} পেজ সংখ্যা গুনুন</h3><p class="muted small">যে বইগুলোর পেজ সংখ্যা জানা নেই, সেগুলো খুলে পেজ গুনে রাখবে (এআই দাম ঠিক করতে এটা কাজে লাগে)। একটু সময় লাগে; ইন্টারনেট চালু রাখুন।</p><p id="pgOut" class="small"></p><button class="btn btn-green btn-block" id="pgGo" type="button">পেজ গোনা শুরু করুন</button></div>
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('books', 18)} লাইব্রেরির সেকশন</h3><div id="secAdmin"></div></div>` : ''}
     ${isAdmin() ? `<div class="card"><h3 class="card-title">${icon('database', 18)} এআই ব্রেন (এআই-কে শেখান)</h3><div id="brainAdmin">${loadingBlock('লোড হচ্ছে…')}</div></div>` : ''}
@@ -292,6 +292,8 @@ async function renderAdmin() {
         <select id="bkAlbum"><option value="">Select by album…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
         <button class="btn btn-sm danger-btn" id="bkDel" type="button" disabled ${can('books_delete') ? '' : 'hidden'}>${icon('trash', 16)} Delete selected (<span id="bkN">0</span>)</button>
         <button class="btn btn-sm btn-gold" id="bkPrice" type="button" disabled>৳ দাম বসান</button>
+        <button class="btn btn-sm btn-green" id="bkFree" type="button" disabled>পেমেন্ট বন্ধ (ফ্রি)</button>
+        <button class="btn btn-sm btn-ghost" id="bkPaid" type="button" disabled>পেমেন্ট চালু</button>
         <select id="bkMoveTo"><option value="">অ্যালবামে ঢোকাতে বেছে নিন…</option>${albums.map(a => `<option value="${esc(a.id)}">${esc(a.title)}</option>`).join('')}</select>
         <button class="btn btn-sm btn-green" id="bkMove" type="button" disabled>অ্যালবামে ঢোকান</button>
         <button class="btn btn-sm" id="bkOut" type="button" disabled>অ্যালবাম থেকে বের করুন</button>
@@ -318,6 +320,7 @@ async function renderAdmin() {
       <label class="field"><span>বই সম্পর্কে (পাঠক দেখবে) <small class="muted">(বাংলায়)</small></span><textarea id="eAbout" rows="6" placeholder="লেখক, বইয়ে কী আছে…"></textarea></label>
       <button class="btn btn-sm btn-gold" id="eAboutAi" type="button">এআই দিয়ে গুগল থেকে লিখুন</button>
       <label class="field"><span>Replace cover photo</span><input type="file" id="eCover" accept="image/*"></label>
+      <label class="check"><input type="checkbox" id="eFree"> <span>পেমেন্ট বন্ধ — এই বই সবাই ফ্রিতে ডাউনলোড করতে পারবে</span></label>
       <label class="check"><input type="checkbox" id="eRegen"> <span>Generate a new automatic cover</span></label>
       <label class="check"><input type="checkbox" id="eReset"> <span>Reset view counter to 0</span></label>
       <p class="muted small" id="eStatus"></p>
@@ -341,7 +344,7 @@ async function renderAdmin() {
   $('#dvFix').onclick = adminFixDriveBooks;
   $('#pgGo').onclick = () => adminCountPages(false);
   if (!window.__pgAuto) { window.__pgAuto = 1; setTimeout(() => adminCountPages(true), 5000); }   // quietly counts a few books each visit; prices follow
-  $('#aaGo').onclick = adminAutoAlbums; $('#abGo').onclick = adminFillAbout; $('#apGo').onclick = () => adminAutoPrices(false);
+  $('#aaGo').onclick = adminAutoAlbums; $('#abGo').onclick = adminFillAbout; $('#apGo').onclick = () => adminAutoPrices(false); $('#ptGo').onclick = () => Pay.test();
   $('#dfWords').value = store.get('nameWords') || '';
   adminSiteInfo(); adminInbox(); adminTexts(); adminDriveCheck(); adminShrinkCovers(); if (typeof Pay !== 'undefined') { Pay.adminOrders(); Pay.adminMethods(); } if (typeof adminStaff === 'function') adminStaff(); adminSections(); if (typeof Brain !== 'undefined') Brain.admin();
   $('#secGo').onclick = adminCreateSections;
@@ -354,7 +357,7 @@ async function renderAdmin() {
   });
   $('#addForm').onsubmit = async e => { e.preventDefault(); await adminAddBook(); };
   const sels = () => $$('.bk-sel'), chosen = () => sels().filter(c => c.checked);
-  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkMove').disabled = !n; $('#bkSec').disabled = !n; $('#bkOut').disabled = !n; } };
+  const upd = () => { const n = chosen().length; if ($('#bkN')) { $('#bkN').textContent = n; $('#bkDel').disabled = !n; $('#bkPrice').disabled = !n; $('#bkFree').disabled = !n; $('#bkPaid').disabled = !n; $('#bkMove').disabled = !n; $('#bkSec').disabled = !n; $('#bkOut').disabled = !n; } };
   if ($('#bkAll')) {
     $('#bkAll').onchange = e => { sels().forEach(c => { c.checked = e.target.checked; }); upd(); };
     $('#bkAlbum').onchange = e => { const id = e.target.value; if (!id) return; sels().forEach(c => { const b = books.find(x => String(x.id) === c.value); c.checked = !!b && String(b.album_id) === id; }); upd(); };
@@ -375,6 +378,8 @@ async function renderAdmin() {
       toast(error ? 'হয়নি: ' + friendlyErr(error) : '“' + cfg.name + '” সেকশনে সরানো হয়েছে ✓'); if (!error) { BOOKS = null; renderAdmin(); }
     };
     $('#bkOut').onclick = () => { if (confirm('নির্বাচিত বইগুলো অ্যালবাম থেকে বের করবেন? (বই মুছবে না)')) moveBooks(null); };
+    const setFree = async f => { const { error } = await sb.from('books').update({ free_download: f }).in('id', chosen().map(c => c.value)); toast(error ? 'হয়নি — supabase_update_v18.sql চালিয়েছেন? ' + friendlyErr(error) : (f ? 'পেমেন্ট বন্ধ — এখন ফ্রি ডাউনলোড ✓' : 'পেমেন্ট চালু ✓')); if (!error) { BOOKS = null; renderAdmin(); } };
+    $('#bkFree').onclick = () => setFree(true); $('#bkPaid').onclick = () => setFree(false);
     $('#bkPrice').onclick = async () => {
       const v = prompt('নির্বাচিত ' + chosen().length + 'টি বইয়ের ডাউনলোড মূল্য (৳) — ০ দিলে ডাউনলোড বন্ধ:', '50'); if (v === null) return;
       const p = +v; if (!(p >= 0)) { toast('সঠিক সংখ্যা দিন'); return; }
@@ -759,7 +764,7 @@ async function adminAddBook() {
 function openEdit(book) {
   const dlg = $('#editDlg'); $('#eTitle').value = book.title; $('#eAuthor').value = book.author || ''; $('#eCat').value = book.category || 'General'; $('#eSec').value = secKey(book);
   $('#eAlbum').value = book.album_id || ''; $('#eVol').value = book.volume || ''; $('#ePrice').value = +book.price || 0; $('#eCover').value = ''; $('#eRegen').checked = false; $('#eReset').checked = false; $('#eStatus').textContent = '';
-  $('#eAbout').value = book.about || '';
+  $('#eAbout').value = book.about || ''; $('#eFree').checked = !!book.free_download;
   $('#eAboutAi').onclick = async () => { const bt = $('#eAboutAi'); bt.disabled = true; $('#eStatus').textContent = 'গুগলে খুঁজছে…'; try { const t = await aiAbout($('#eTitle').value.trim() || book.title, $('#eAuthor').value.trim(), $('#eCat').value.trim()); if (t) { $('#eAbout').value = t; $('#eStatus').textContent = 'লেখা হয়েছে — দেখে নিয়ে Save চাপুন'; } else $('#eStatus').textContent = 'বইটি নিশ্চিতভাবে চেনা গেল না — নিজে লিখতে পারেন'; } catch (e) { $('#eStatus').textContent = 'হয়নি: ' + friendlyErr(e); } bt.disabled = false; };
   $('#eCancel').onclick = () => dlg.close();
   $('#editForm').onsubmit = async e => {
@@ -776,6 +781,7 @@ function openEdit(book) {
       if ($('#eReset').checked) patch.views = 0;
       const ab = $('#eAbout').value.trim(); if (ab !== (book.about || '')) { patch.about = ab || null; patch.about_ai = false; }
       if (patch.price !== (+book.price || 0)) patch.price_manual = true;
+      patch.free_download = $('#eFree').checked;
       const { error } = await sb.from('books').update(patch).eq('id', book.id);
       if (error) throw error;
       dlg.close(); toast('Saved ✓'); BOOKS = null; renderAdmin();
@@ -1111,7 +1117,7 @@ async function adminFillAbout() {
       const al = first.album_id && albs.find(a => a.id === first.album_id);
       out.textContent = `লেখা হচ্ছে… ${done + skip}/${list.length} — ${al ? al.title : first.title}`;
       let t = ''; try { t = await aiAbout(al ? al.title : first.title, first.author || '', first.category || ''); } catch (e) { out.textContent = 'থেমে গেছে: ' + friendlyErr(e); btn.disabled = false; return; }
-      if (t) { const { error } = await sb.from('books').update({ about: t, about_ai: true }).in('id', g.map(x => x.id)); if (error) { out.textContent = 'সেভ হয়নি — supabase_update_v17.sql চালিয়েছেন? ' + friendlyErr(error); btn.disabled = false; return; } done++; }
+      if (t) { const { data: sv, error } = await sb.from('books').update({ about: t, about_ai: true }).in('id', g.map(x => x.id)).select('id'); if (!error && !(sv && sv.length)) { out.textContent = 'সেভ ব্লক হয়েছে (০টি সারি বদলেছে) — আপনি ডেভেলপার অ্যাকাউন্টে লগইন আছেন তো? supabase_update_v17.sql চালিয়েছেন?'; btn.disabled = false; return; } if (error) { out.textContent = 'সেভ হয়নি — supabase_update_v17.sql চালিয়েছেন? ' + friendlyErr(error); btn.disabled = false; return; } done++; }
       else skip++;
     }
     BOOKS = null; out.textContent = `শেষ: ${done}টি বইয়ের বিবরণ বসেছে` + (skip ? `, ${skip}টি নিশ্চিতভাবে চেনা যায়নি (এডিটে গিয়ে নিজে লিখতে পারেন)` : '') + '।';
