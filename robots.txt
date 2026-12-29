@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mrmbuisness320.github.io/mrislamiclibrary/sitemap.xml
